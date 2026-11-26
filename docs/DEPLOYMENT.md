@@ -161,7 +161,7 @@ Reviews of pushes and pull requests use **your own GitHub App**. Register it wit
 
 ## Azure DevOps (optional)
 
-Reviews of Azure Repos pull requests need only `CRP_SECRETS_KEY` (already set for projects' own AI keys); sign-ins are tested, then stored encrypted. Sign in as the owner → **Administration → Repositories → Connect Azure DevOps**, then connect repositories from each project's **Settings**. Service hooks point at the service's public address. Azure DevOps Server is usually unreachable from the internet and needs refactorX inside your network. Setup, permissions and troubleshooting: [docs/AZURE_DEVOPS.md](AZURE_DEVOPS.md).
+Reviews of Azure Repos pull requests need only `CRP_SECRETS_KEY` (already set for projects' own AI keys); sign-ins are tested, then stored encrypted. Sign in as the owner → **Administration → Repositories → Connect Azure DevOps**, then connect repositories from each project's **Settings**. Service hooks point at the service's public address. Azure DevOps Server is usually unreachable from the internet and needs refactorX inside your network. Setup, permissions and troubleshooting: [docs/AZURE_DEVOPS.md](AZURE_DEVOPS.md). Before a pilot, try every flow with your own test organisation and GitHub account: [docs/SANDBOX_TRIAL.md](SANDBOX_TRIAL.md).
 
 ## Security posture (read before sharing the URL)
 

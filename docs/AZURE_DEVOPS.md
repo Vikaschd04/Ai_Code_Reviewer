@@ -108,7 +108,7 @@ per event:
 - send it to that address with basic authentication;
 - keep "Resource details to send" at *All*.
 
-Then choose **Try again** in refactorX, or leave the manual subscriptions in place.
+Then choose **Try again** in refactorX, or leave the manual subscriptions in place. Azure DevOps' **Test** button sends sample data; refactorX answers it with 200 "ignored" (never an error, which would put the subscription on probation). A wrong user or password gets 401.
 
 Azure DevOps does not sign events, and their settings are visible to anyone who can see the
 subscription. refactorX therefore:
@@ -160,7 +160,9 @@ repository's hooks.
 - Opening fix pull requests on Azure DevOps (GitHub only today).
 - Managed identity sign-in (planned with in-network deployments, S7).
 
-## 8. Live check (when the pilot organisation is available)
+## 8. Live check (trial organisation first, then the pilot)
+
+Run these first in a test organisation you own, with the synthetic repository from `uv run crp-dev trial-repo` ([SANDBOX_TRIAL.md](SANDBOX_TRIAL.md)), then on the pilot.
 
 Everything above is tested against the labelled fake Azure DevOps
 (`crp_devtools.testing.fake_azure_devops`). These points are confirmed against the real service

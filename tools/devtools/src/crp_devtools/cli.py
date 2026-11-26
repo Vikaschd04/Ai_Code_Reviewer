@@ -163,6 +163,16 @@ def cmd_engines(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_trial_repo(args: argparse.Namespace) -> int:
+    from crp_devtools.trial_repo import BRANCH, create_trial_repo
+
+    folder = create_trial_repo(Path(args.folder).expanduser().resolve())
+    print(f"Trial repository created in {folder} (branches main and {BRANCH}).")
+    print("Push both branches to your test Azure DevOps or GitHub repository, then open a pull")
+    print(f"request from {BRANCH} into main. Steps: docs/SANDBOX_TRIAL.md")
+    return 0
+
+
 def cmd_hosted(_: argparse.Namespace) -> int:
     from crp_devtools.hosted import run_hosted
 
@@ -316,6 +326,11 @@ def build_parser() -> argparse.ArgumentParser:
         "hosted", help="run API, worker and Temporal in one container (single-user hosted mode)"
     )
     hosted.set_defaults(func=cmd_hosted)
+    trial = sub.add_parser(
+        "trial-repo", help="write the synthetic SAP trial repository (docs/SANDBOX_TRIAL.md)"
+    )
+    trial.add_argument("folder", help="new folder to create")
+    trial.set_defaults(func=cmd_trial_repo)
     bench = sub.add_parser("benchmark", help="time/memory of real scans on a medium fixture")
     bench.add_argument("--java-files", type=int, default=150, help="Java files per module (4)")
     bench.add_argument("--ts-files", type=int, default=200, help="TS files per package (2)")

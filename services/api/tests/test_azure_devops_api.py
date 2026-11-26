@@ -238,6 +238,12 @@ async def test_connecting_a_repository_creates_service_hooks_and_events_queue_re
         api, fake, installation, "git.pullrequest.created", shop, payload=payload
     )
     assert duplicate.json()["outcome"] == "duplicate"
+    secret = subscription["consumerInputs"]["basicAuthPassword"]
+    for body in (b"not json", b'{"eventType": "git.push"}'):  # e.g. Azure DevOps' "Test"
+        sample = await api.client.post(
+            f"/v1/azure-devops/hooks/{installation}", content=body, headers=_auth(secret)
+        )
+        assert sample.status_code == 200 and sample.json()["outcome"] == "ignored"
     assert len(gateway.git_reviews) == first_review + 1
 
     # An "updated" event for a commit already reviewed (a vote, a reviewer) queues nothing.

@@ -357,13 +357,17 @@ async def service_hook(
     # One answer for unknown connections and wrong secrets: nothing to learn from probing.
     if secret is None or not verify_hook_auth(request.headers.get("authorization"), secret):
         raise ApiError(401, "invalid_credentials", "The service-hook credentials do not match")
+    # Authenticated but unusable events (for example Azure DevOps' "Test" with sample data) are
+    # answered 200: Azure DevOps puts a subscription on probation after 4xx/5xx answers.
     try:
         payload = json.loads(body)
-    except json.JSONDecodeError as exc:
-        raise ApiError(400, "invalid_event", "The event is not JSON") from exc
+    except json.JSONDecodeError:
+        return JSONResponse({"outcome": "ignored", "detail": "the event is not JSON"})
     event = parse_event(payload) if isinstance(payload, dict) else None
-    if event is None:
-        raise ApiError(400, "invalid_event", "The event has no subscription or notification id")
+    if event is None or not isinstance(payload, dict):
+        return JSONResponse(
+            {"outcome": "ignored", "detail": "no subscription or notification id in the event"}
+        )
     outcome = await _handle(container, installation_id, event, payload)
     return JSONResponse(outcome, status_code=202 if outcome["outcome"] == "accepted" else 200)
 
