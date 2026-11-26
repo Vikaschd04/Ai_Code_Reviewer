@@ -44,6 +44,7 @@ class SourceMode(StrEnum):
     BROWSER_FILES = "browser_files"
     REGISTERED_MOUNT = "registered_mount"
     GITHUB = "github"  # a connected repository; commits are captured through the GitHub API
+    AZURE_DEVOPS = "azure_devops"  # a connected Azure Repos repository (P13; ADR 0028)
 
 
 class CaptureStatus(StrEnum):
@@ -340,6 +341,14 @@ class ScanMode(StrEnum):
 
 class GitProvider(StrEnum):
     GITHUB = "github"
+    AZURE_DEVOPS = "azure_devops"  # Azure DevOps Services or Server (P13; ADR 0028)
+
+
+class AzureDevOpsAuth(StrEnum):
+    """How refactorX signs in to an Azure DevOps organisation or collection (ADR 0028)."""
+
+    PAT = "pat"  # a personal access token (Server; or an organisation-scoped token on Services)
+    SERVICE_PRINCIPAL = "service_principal"  # Microsoft Entra app: tenant, client id, secret
 
 
 class CodeReviewKind(StrEnum):

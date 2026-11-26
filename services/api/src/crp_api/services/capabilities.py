@@ -11,6 +11,7 @@ from crp_analysis.ai.config import configured, resolve
 from crp_analysis.sources.github import resolve_github
 from crp_api.schemas import Capability, CapabilityState
 from crp_core.config import Settings
+from crp_core.secret_box import secret_box
 
 _A = CapabilityState.AVAILABLE
 
@@ -133,16 +134,19 @@ def capabilities_for(settings: Settings) -> list[Capability]:
         ),
     )
     github = resolve_github(settings)
+    # Azure DevOps (P13) needs only the server secret that encrypts stored credentials.
+    azure = secret_box(settings) is not None
     git = Capability(
         id="git_integration",
-        label="GitHub",
-        state=_A if github.app_ready else CapabilityState.NOT_CONFIGURED,
-        phase="P06",
+        label="Git repositories",
+        state=_A if github.app_ready or azure else CapabilityState.NOT_CONFIGURED,
+        phase="P06, P13",
         reason=(
-            "Connect GitHub repositories: reviews of the default branch and pull requests, "
-            "compared with the merge base; optional checks, comments and fix pull requests"
-            if github.app_ready
-            else "Needs a GitHub App set up by the server operator"
+            "Connect GitHub or Azure DevOps repositories: reviews of the default branch and pull "
+            "requests, compared with the merge base; optional statuses, checks and comments"
+            if github.app_ready or azure
+            else "Needs a GitHub App or the server secret for Azure DevOps credentials, set up "
+            "by the server operator"
         ),
     )
     index = next(i for i, c in enumerate(CAPABILITIES) if c.id == "fix_workbench")

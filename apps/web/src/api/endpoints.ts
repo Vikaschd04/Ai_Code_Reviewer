@@ -34,6 +34,10 @@ import {
   type GitHubLinkResult,
   type GitHubStatus,
   type GitInstallation,
+  type AzureDevOpsConnect,
+  type AzureDevOpsCredentialInput,
+  type AzureDevOpsHookSecret,
+  type AzureDevOpsStatus,
   type FixProposal,
   type FixValidation,
   type Capability,
@@ -832,6 +836,88 @@ export async function unlinkGitInstallation(
     { params: { path: { workspace_id: workspaceId, installation_id: installationId } } },
   );
   if (!response.ok) throw toApiError(response, error);
+}
+
+// -- P13: Azure DevOps --------------------------------------------------------------------------
+
+export async function fetchAzureDevOpsStatus(signal?: Sig): Promise<AzureDevOpsStatus> {
+  const { data, error, response } = await api.GET("/v1/azure-devops/status", {
+    signal: signal ?? null,
+  });
+  if (data) return data;
+  throw toApiError(response, error);
+}
+
+/** Test the sign-in, then save the organisation and its repositories (workspace admins). */
+export async function connectAzureDevOps(
+  workspaceId: string,
+  body: AzureDevOpsConnect,
+): Promise<GitInstallation> {
+  const { data, error, response } = await api.POST(
+    "/v1/workspaces/{workspace_id}/azure-devops/connections",
+    { params: { path: { workspace_id: workspaceId } }, body },
+  );
+  if (data) return data;
+  throw toApiError(response, error);
+}
+
+export async function replaceAzureDevOpsCredential(
+  workspaceId: string,
+  installationId: string,
+  body: AzureDevOpsCredentialInput,
+): Promise<GitInstallation> {
+  const { data, error, response } = await api.PUT(
+    "/v1/workspaces/{workspace_id}/azure-devops/connections/{installation_id}/credential",
+    { params: { path: { workspace_id: workspaceId, installation_id: installationId } }, body },
+  );
+  if (data) return data;
+  throw toApiError(response, error);
+}
+
+export async function syncAzureDevOps(
+  workspaceId: string,
+  installationId: string,
+): Promise<GitInstallation> {
+  const { data, error, response } = await api.POST(
+    "/v1/workspaces/{workspace_id}/azure-devops/connections/{installation_id}/sync",
+    { params: { path: { workspace_id: workspaceId, installation_id: installationId } } },
+  );
+  if (data) return data;
+  throw toApiError(response, error);
+}
+
+export async function removeAzureDevOps(
+  workspaceId: string,
+  installationId: string,
+): Promise<void> {
+  const { error, response } = await api.DELETE(
+    "/v1/workspaces/{workspace_id}/azure-devops/connections/{installation_id}",
+    { params: { path: { workspace_id: workspaceId, installation_id: installationId } } },
+  );
+  if (!response.ok) throw toApiError(response, error);
+}
+
+/** What to enter when service hooks are set up by hand (workspace admins only). */
+export async function fetchAzureDevOpsHookSecret(
+  workspaceId: string,
+  installationId: string,
+): Promise<AzureDevOpsHookSecret> {
+  const { data, error, response } = await api.GET(
+    "/v1/workspaces/{workspace_id}/azure-devops/connections/{installation_id}/hook-secret",
+    { params: { path: { workspace_id: workspaceId, installation_id: installationId } } },
+  );
+  if (data) return data;
+  throw toApiError(response, error);
+}
+
+/** Try again to create the Azure DevOps service hooks of a project's repository. */
+export async function retryGitHooks(projectId: string): Promise<GitConnection> {
+  const { data, error, response } = await api.POST(
+    "/v1/projects/{project_id}/git-connection/hooks",
+    { params: { path: { project_id: projectId } } },
+  );
+  if (data) return data;
+  throw toApiError(response, error);
 }
 
 export async function fetchGitConnection(projectId: string, signal?: Sig): Promise<GitConnection> {

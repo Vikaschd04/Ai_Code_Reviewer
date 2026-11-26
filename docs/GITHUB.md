@@ -63,12 +63,12 @@ Optional:
 
 Fix workspaces (P08) use the same "Open pull requests" permission and project switch as fix pull requests: a checked workspace becomes one pull request with all its changes, only while the branch still points at the reviewed commit.
 
-File variants must be owner-only (`chmod 600`). Restart the service; **Administration → GitHub**
+File variants must be owner-only (`chmod 600`). Restart the service; **Administration → Repositories**
 then shows the connect steps. If a value is missing, the page says which one, for admins only.
 
 ## 3. Connect repositories (workspace admins)
 
-1. **Administration → GitHub → Install on GitHub.** Choose the account and the repositories
+1. **Administration → Repositories → Install on GitHub.** Choose the account and the repositories
    refactorX may read.
 2. **Confirm access.** GitHub asks you to approve; you come back and the installations you can
    manage are linked. The installation id GitHub puts in the address is never trusted.

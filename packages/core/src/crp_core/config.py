@@ -234,6 +234,15 @@ class Settings(BaseSettings):
     github_max_blob_fetches: Annotated[int, Field(ge=0, le=5000)] = 300
     # Default days between full reviews (per-file results re-run instead of reused).
     git_reconcile_days: Annotated[int, Field(ge=1, le=90)] = 7
+    # Azure DevOps (P13; ADR 0028). Services organisations (dev.azure.com, *.visualstudio.com)
+    # are always allowed; Azure DevOps Server hosts must be listed here (in-network deployments),
+    # so an admin cannot point the server at arbitrary internal addresses.
+    azure_devops_server_hosts: Annotated[tuple[str, ...], NoDecode] = ()
+    azure_devops_authority_url: str = "https://login.microsoftonline.com"
+    azure_devops_request_timeout_seconds: Annotated[float, Field(gt=1, le=300)] = 30.0
+    azure_devops_webhook_max_bytes: Annotated[int, Field(ge=1024, le=64 * 1024 * 1024)] = (
+        5 * 1024 * 1024
+    )
 
     # Fix workspaces (P08): files one workspace may change.
     change_set_max_files: Annotated[int, Field(ge=1, le=10_000)] = 500
@@ -251,7 +260,9 @@ class Settings(BaseSettings):
     def hosted(self) -> bool:
         return self.environment is DeploymentEnvironment.HOSTED
 
-    @field_validator("allowed_web_origins", "public_hosts", mode="before")
+    @field_validator(
+        "allowed_web_origins", "public_hosts", "azure_devops_server_hosts", mode="before"
+    )
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
@@ -302,7 +313,9 @@ class Settings(BaseSettings):
             raise ValueError("CRP_DATABASE_URL must use the postgresql+psycopg:// scheme")
         return value
 
-    @field_validator("github_api_url", "github_web_url", "github_callback_url")
+    @field_validator(
+        "github_api_url", "github_web_url", "github_callback_url", "azure_devops_authority_url"
+    )
     @classmethod
     def _github_urls(cls, value: str | None) -> str | None:
         """https only, except loopback test doubles (a leaked token must never cross plain HTTP)."""
@@ -310,11 +323,13 @@ class Settings(BaseSettings):
             return None
         parts = urlsplit(value)
         if not parts.hostname or parts.query or parts.fragment:
-            raise ValueError("GitHub URLs must be absolute and have no query or fragment")
+            raise ValueError("Provider URLs must be absolute and have no query or fragment")
         if parts.scheme != "https" and not (
             parts.scheme == "http" and is_loopback_host(parts.hostname)
         ):
-            raise ValueError("GitHub URLs must use https:// (http only for loopback test servers)")
+            raise ValueError(
+                "Provider URLs must use https:// (http only for loopback test servers)"
+            )
         return value.rstrip("/")
 
     @field_validator("github_app_slug")

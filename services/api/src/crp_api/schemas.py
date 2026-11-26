@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 from crp_core.config import DeploymentEnvironment
 from crp_core.domain.states import (
+    AzureDevOpsAuth,
     CheckFailThreshold,
     CodeReviewKind,
     MembershipRole,
@@ -1171,6 +1172,44 @@ class GitHubStatus(ApiModel):
     install_url: str | None
 
 
+class AzureDevOpsStatus(ApiModel):
+    available: bool = Field(
+        description="Credentials can be stored (the server has CRP_SECRETS_KEY)"
+    )
+    reason: str | None
+    server_hosts: list[str] = Field(description="Azure DevOps Server hosts this server may use")
+    hook_address_known: bool = Field(
+        description="The server knows its public address, so service hooks can be created"
+    )
+
+
+class AzureDevOpsCredentialInput(ApiModel):
+    auth_kind: AzureDevOpsAuth
+    token: Annotated[SecretStr | None, Field(description="Personal access token")] = None
+    tenant_id: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] | None = None
+    client_id: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] | None = None
+    client_secret: Annotated[SecretStr | None, Field(description="Microsoft Entra secret")] = None
+
+
+class AzureDevOpsConnect(AzureDevOpsCredentialInput):
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)]
+
+
+class AzureDevOpsHooks(ApiModel):
+    state: Literal["ready", "manual"]
+    reason: str | None = None
+    events: list[str] = Field(default_factory=list)
+    url: str | None = Field(default=None, description="Where Azure DevOps sends events (admins)")
+    username: str | None = None
+
+
+class AzureDevOpsHookSecret(ApiModel):
+    url: str | None
+    username: str
+    password: str = Field(description="The service-hook secret, shown only to workspace admins")
+    events: list[str]
+
+
 class GitHubLinkStart(ApiModel):
     authorize_url: str = Field(description="GitHub page that asks the admin to confirm access")
 
@@ -1182,6 +1221,7 @@ class GitHubLinkComplete(ApiModel):
 
 class GitRepositoryResponse(ApiModel):
     id: UUID
+    provider: Literal["github", "azure_devops"] = "github"
     full_name: str
     default_branch: str
     private: bool
@@ -1193,6 +1233,7 @@ class GitRepositoryResponse(ApiModel):
 
 class GitInstallationResponse(ApiModel):
     id: UUID
+    provider: Literal["github", "azure_devops"] = "github"
     account: str
     account_type: str
     repository_selection: str | None
@@ -1201,6 +1242,13 @@ class GitInstallationResponse(ApiModel):
     linked_at: datetime
     synced_at: datetime | None
     repositories: list[GitRepositoryResponse]
+    # Azure DevOps (P13): the organisation URL, how refactorX signs in (never the secret), the
+    # REST version in use and, when Azure DevOps stopped accepting the access, why.
+    url: str | None = None
+    auth_kind: AzureDevOpsAuth | None = None
+    credential_hint: str | None = None
+    api_version: str | None = None
+    attention: str | None = None
 
 
 class GitLinkSkip(ApiModel):
@@ -1237,11 +1285,21 @@ class GitConnectionResponse(ApiModel):
     can_edit: bool
     id: UUID | None = None
     status: (
-        Literal["active", "access_removed", "installation_revoked", "installation_suspended"] | None
+        Literal[
+            "active",
+            "access_removed",
+            "installation_revoked",
+            "installation_suspended",
+            "needs_attention",
+        ]
+        | None
     ) = None
     status_reason: str | None = None
+    provider: Literal["github", "azure_devops"] | None = None
     repository: GitRepositoryResponse | None = None
+    installation_id: UUID | None = None
     installation_account: str | None = None
+    hooks: AzureDevOpsHooks | None = None
     review_pushes: bool = True
     review_pull_requests: bool = True
     review_forks: bool = False
@@ -1264,6 +1322,7 @@ class CodeReviewResponse(ApiModel):
     id: UUID
     project_id: UUID
     repository: str | None
+    provider: Literal["github", "azure_devops"] | None = None
     kind: str
     trigger: str
     state: str

@@ -232,3 +232,16 @@ Residual risk: checks are source-level; an edited project can still fail to comp
 | Workspace isolation | Installations bound to one workspace; connections, reviews and snapshots are project-scoped (other workspaces get 404); engine caches are project-scoped; tokens never span repositories | test_connections_are_admin_managed_and_scoped |
 
 Residual risk: the App's private key on the server can mint tokens for every installation of the App — protect it like a production credential (owner-only file or secret store) and rotate it on suspicion (docs/GITHUB.md runbook). Repository content in reviews, comments and annotations is shown escaped but remains untrusted text.
+
+### Azure DevOps (P13 S1, ADR 0028)
+
+| Control | Implementation | Evidence |
+|---|---|---|
+| Credentials encrypted, never returned | Token or Entra app secret tested before saving; stored with `SecretBox` (AES-256-GCM) bound to workspace and organisation URL; responses show only "Token ending …" / "Entra app …"; Entra tokens only in memory (≈ 1 h) | test_connecting_tests_the_credential_and_never_returns_it, test_credentials_never_show_their_secret |
+| No arbitrary internal addresses | Organisation URLs limited to Azure DevOps Services and the operator's `CRP_AZURE_DEVOPS_SERVER_HOSTS`; https only (http only for listed loopback test hosts); no redirects followed | test_only_azure_devops_services_and_listed_server_hosts_are_accepted |
+| Unsigned service hooks treated as hints | Per-connection random secret sent as basic auth, compared in constant time; same answer for unknown connections and wrong secrets; size limit; deliveries recorded once (subscription + notification id); every event re-read through the API | test_connecting_a_repository_creates_service_hooks_and_events_queue_reviews |
+| Revoked access stops work | A 203/401/403 is an access error (never retried with other credentials); the organisation is marked "needs attention", reviews and events stop until an admin replaces the sign-in (tested first) | test_a_rejected_credential_needs_attention_until_it_is_replaced, test_a_wrapped_archive_and_a_revoked_credential |
+| No repository code or Git runs | Items API ZIP of the exact commit, reconciled with the commit tree; blobs checked against their Git ids | test_services_read_a_pull_request_and_its_exact_commits_without_git |
+| Publication is opt-in and never merges | Off by default per project; one status and one closed summary thread edited in place; whether a status blocks merging is the customer's branch policy | test_the_status_marks_the_reviewed_update_and_the_summary_is_edited_in_place |
+
+Residual risk: the hook secret is visible to anyone who can view the subscription in Azure DevOps; it can at most queue reviews of states refactorX may read anyway. A stored token or app secret can read every repository it is granted — scope it to one organisation and the projects under review.

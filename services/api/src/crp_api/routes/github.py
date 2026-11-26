@@ -310,7 +310,11 @@ async def _installation(
     session: AsyncSession, workspace_id: uuid.UUID, installation_id: uuid.UUID
 ) -> GitInstallation:
     installation = await session.get(GitInstallation, installation_id, with_for_update=True)
-    if installation is None or installation.workspace_id != workspace_id:
+    if (
+        installation is None
+        or installation.workspace_id != workspace_id
+        or installation.provider != GitProvider.GITHUB.value
+    ):
         raise ApiError(404, "installation_not_found", "GitHub installation not found")
     return installation
 
@@ -369,7 +373,7 @@ async def unlink_installation(
         external = installation.external_id
         await session.delete(installation)
     await git_service.cancel_reviews(container.workflows, canceled)
-    if container.github is not None:
+    if container.github is not None and external is not None:
         container.github.forget_tokens(external)
 
 

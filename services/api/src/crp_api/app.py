@@ -25,6 +25,7 @@ from crp_api.routes import (
     ai_models,
     architecture_rules,
     auth,
+    azure_devops,
     change_sets,
     code_reviews,
     diagnostics,
@@ -132,6 +133,7 @@ def create_app(
         fixes.router,
         change_sets.router,
         github.router,
+        azure_devops.router,
         code_reviews.router,
         diagnostics.router,
     ):

@@ -14,9 +14,11 @@ from fastapi import APIRouter, Query
 from sqlalchemy import select
 from sqlalchemy.orm.exc import StaleDataError
 
+from crp_analysis.sources.azure_devops import HOOK_EVENTS, HOOK_USER
 from crp_api.auth.dependencies import Container, CurrentPrincipal
 from crp_api.errors import ApiError, ErrorResponse
 from crp_api.schemas import (
+    AzureDevOpsHooks,
     CodeReviewCreate,
     CodeReviewPage,
     CodeReviewResponse,
@@ -24,8 +26,10 @@ from crp_api.schemas import (
     GitConnectionResponse,
     GitConnectionUpdate,
 )
+from crp_api.services import azure_devops as ado_service
 from crp_api.services import git as git_service
 from crp_api.services.scope import get_scoped
+from crp_core.config import Settings
 from crp_core.db.models import (
     CodeReview,
     GitConnection,
@@ -40,6 +44,7 @@ from crp_core.domain.states import (
     CodeReviewKind,
     CodeReviewState,
     CodeReviewTrigger,
+    GitProvider,
     MembershipRole,
     SourceMode,
 )
@@ -62,11 +67,16 @@ _POLICY = (
 )
 
 
-def _review(review: CodeReview, repository: str | None) -> CodeReviewResponse:
+def _review(
+    review: CodeReview, repository: str | None, provider: str | None = None
+) -> CodeReviewResponse:
     return CodeReviewResponse(
         id=review.id,
         project_id=review.project_id,
         repository=repository,
+        provider="azure_devops"
+        if provider == GitProvider.AZURE_DEVOPS.value
+        else ("github" if provider == GitProvider.GITHUB.value else None),
         kind=review.kind,
         trigger=review.trigger,
         state=review.state,
@@ -113,23 +123,42 @@ async def _connection_row(
     return (row[0], row[1], row[2]) if row is not None else None
 
 
+def _hooks(
+    connection: GitConnection, installation: GitInstallation, settings: Settings
+) -> AzureDevOpsHooks:
+    stored = connection.hooks or {}
+    state = "ready" if stored.get("state") == "ready" else "manual"
+    return AzureDevOpsHooks(
+        state=state,
+        reason=str(stored["reason"]) if stored.get("reason") else None,
+        events=list(HOOK_EVENTS),
+        url=ado_service.hook_url(settings, installation.id) if state == "manual" else None,
+        username=HOOK_USER if state == "manual" else None,
+    )
+
+
 def _connection(
     project: Project,
     row: tuple[GitConnection, GitRepository, GitInstallation] | None,
     can_edit: bool,
+    settings: Settings,
 ) -> GitConnectionResponse:
     if row is None:
         return GitConnectionResponse(connected=False, can_edit=can_edit)
     connection, repository, installation = row
     status, reason = git_service.connection_status(installation, repository)
+    azure = installation.provider == GitProvider.AZURE_DEVOPS.value
     return GitConnectionResponse(
         connected=True,
         can_edit=can_edit,
         id=connection.id,
         status=status,
         status_reason=reason,
+        provider="azure_devops" if azure else "github",
         repository=git_service.repository_response(repository, project.id, project.name),
+        installation_id=installation.id,
         installation_account=installation.account_login,
+        hooks=_hooks(connection, installation, settings) if azure else None,
         review_pushes=connection.review_pushes,
         review_pull_requests=connection.review_pull_requests,
         review_forks=connection.review_forks,
@@ -156,7 +185,9 @@ async def get_connection(
         can_edit = not principal.is_demo and principal.has_role(
             project.workspace_id, MembershipRole.ADMIN
         )
-        return _connection(project, await _connection_row(session, project.id), can_edit)
+        return _connection(
+            project, await _connection_row(session, project.id), can_edit, container.settings
+        )
 
 
 @router.put(
@@ -207,7 +238,11 @@ async def connect_repository(
         source = Source(
             workspace_id=project.workspace_id,
             project_id=project.id,
-            mode=SourceMode.GITHUB.value,
+            mode=(
+                SourceMode.AZURE_DEVOPS
+                if installation.provider == GitProvider.AZURE_DEVOPS.value
+                else SourceMode.GITHUB
+            ).value,
             display_name=repository.full_name,
         )
         session.add(source)
@@ -241,7 +276,14 @@ async def connect_repository(
             full=True,
         )
         await session.flush()
-        response = _connection(project, await _connection_row(session, project.id), True)
+        connection_id = connection.id
+        azure = installation.provider == GitProvider.AZURE_DEVOPS.value
+    if azure:  # tell Azure DevOps where to send changes (or record the manual steps)
+        await ado_service.ensure_hooks(container, connection_id)
+    async with transaction(container.session_factory) as session:
+        response = _connection(
+            project, await _connection_row(session, project.id), True, container.settings
+        )
     await git_service.start_reviews(container.workflows, [review_id])
     return response
 
@@ -302,7 +344,9 @@ async def update_connection(
                 )
             await session.flush()
             await session.refresh(connection)
-            return _connection(project, await _connection_row(session, project.id), True)
+            return _connection(
+                project, await _connection_row(session, project.id), True, container.settings
+            )
     except StaleDataError as exc:
         raise ApiError(409, "version_conflict", "The settings changed meanwhile; reload") from exc
 
@@ -326,9 +370,13 @@ async def disconnect_repository(
         row = await _connection_row(session, project.id)
         if row is None:
             raise ApiError(404, "not_connected", "This project has no repository connected")
-        connection, repository, _ = row
+        connection, repository, installation = row
         canceled = await git_service.request_cancel(
             session, CodeReview.connection_id == connection.id
+        )
+        subscriptions = ado_service.subscriptions_of(connection)
+        client = (
+            ado_service.open_quietly(container.settings, installation) if subscriptions else None
         )
         session.add(
             GitConnectionEvent(
@@ -339,7 +387,44 @@ async def disconnect_repository(
             )
         )
         await session.delete(connection)
+    await ado_service.remove_hooks(client, subscriptions)
     await git_service.cancel_reviews(container.workflows, canceled)
+
+
+@router.post(
+    "/projects/{project_id}/git-connection/hooks",
+    response_model=GitConnectionResponse,
+    responses=_ERRORS,
+)
+async def retry_hooks(
+    project_id: uuid.UUID, principal: CurrentPrincipal, container: Container
+) -> GitConnectionResponse:
+    """Try again to create the Azure DevOps service hooks (for example after an admin gave the
+    credential permission to create them)."""
+    if principal.is_demo:
+        raise ApiError(403, "demo_not_allowed", "The demo account cannot change Git settings")
+    async with transaction(container.session_factory) as session:
+        project = await get_scoped(
+            session,
+            principal,
+            Project,
+            project_id,
+            not_found="project_not_found",
+            required=MembershipRole.ADMIN,
+        )
+        row = await _connection_row(session, project.id)
+        if row is None:
+            raise ApiError(404, "not_connected", "This project has no repository connected")
+        if row[2].provider != GitProvider.AZURE_DEVOPS.value:
+            raise ApiError(
+                409, "not_azure_devops", "Only Azure DevOps repositories use service hooks"
+            )
+        connection_id = row[0].id
+    await ado_service.ensure_hooks(container, connection_id)
+    async with transaction(container.session_factory) as session:
+        return _connection(
+            project, await _connection_row(session, project.id), True, container.settings
+        )
 
 
 # -- reviews ---------------------------------------------------------------------------------------
@@ -392,7 +477,7 @@ async def start_review(
         if review is None:
             raise ApiError(404, "review_not_found", "Review not found")
         await session.refresh(review)
-        response = _review(review, repository.full_name)
+        response = _review(review, repository.full_name, installation.provider)
     problems = await git_service.start_reviews(container.workflows, [review_id])
     if problems:
         async with transaction(container.session_factory) as session:
@@ -430,7 +515,8 @@ async def list_reviews(
         )
         row = await _connection_row(session, project.id)
         repository = row[1].full_name if row else None
-        return CodeReviewPage(items=[_review(r, repository) for r in reviews])
+        provider = row[2].provider if row else None
+        return CodeReviewPage(items=[_review(r, repository, provider) for r in reviews])
 
 
 @router.get("/code-reviews/{review_id}", response_model=CodeReviewResponse, responses=_ERRORS)
@@ -442,7 +528,7 @@ async def get_review(
             session, principal, CodeReview, review_id, not_found="review_not_found"
         )
         row = await _connection_row(session, review.project_id)
-        return _review(review, row[1].full_name if row else None)
+        return _review(review, row[1].full_name if row else None, row[2].provider if row else None)
 
 
 @router.post(
@@ -465,6 +551,8 @@ async def cancel_review(
         row = await _connection_row(session, review.project_id)
         await session.flush()
         await session.refresh(review)
-        response = _review(review, row[1].full_name if row else None)
+        response = _review(
+            review, row[1].full_name if row else None, row[2].provider if row else None
+        )
     await git_service.cancel_reviews(container.workflows, canceled)
     return response

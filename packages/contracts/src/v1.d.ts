@@ -178,6 +178,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/azure-devops/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Azure Devops Status */
+        get: operations["azure_devops_status_v1_azure_devops_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/capabilities": {
         parameters: {
             query?: never;
@@ -1308,6 +1325,27 @@ export interface paths {
         patch: operations["update_connection_v1_projects__project_id__git_connection_patch"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/git-connection/hooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Hooks
+         * @description Try again to create the Azure DevOps service hooks (for example after an admin gave the
+         *     credential permission to create them).
+         */
+        post: operations["retry_hooks_v1_projects__project_id__git_connection_hooks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/health-history": {
         parameters: {
             query?: never;
@@ -1831,6 +1869,107 @@ export interface paths {
         get: operations["node_neighborhood_v1_snapshots__snapshot_id__graph_nodes__node_id__neighborhood_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/azure-devops/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Organisation
+         * @description Test a credential, then save the organisation and its repositories (admins).
+         */
+        post: operations["connect_organisation_v1_workspaces__workspace_id__azure_devops_connections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/azure-devops/connections/{installation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Organisation
+         * @description Remove the connection: its service hooks are deleted, its repositories disconnect, and
+         *     reviews stay as history (admins).
+         */
+        delete: operations["remove_organisation_v1_workspaces__workspace_id__azure_devops_connections__installation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/azure-devops/connections/{installation_id}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Credential
+         * @description Replace the credential (tested first); clears "needs attention" (admins).
+         */
+        put: operations["replace_credential_v1_workspaces__workspace_id__azure_devops_connections__installation_id__credential_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/azure-devops/connections/{installation_id}/hook-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hook Secret
+         * @description What to enter when service hooks are set up by hand (admins only).
+         */
+        get: operations["hook_secret_v1_workspaces__workspace_id__azure_devops_connections__installation_id__hook_secret_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/azure-devops/connections/{installation_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Organisation
+         * @description Refresh the repository list with the saved credential (admins).
+         */
+        post: operations["sync_organisation_v1_workspaces__workspace_id__azure_devops_connections__installation_id__sync_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3007,6 +3146,103 @@ export interface components {
             demo_enabled: boolean;
             environment: components["schemas"]["DeploymentEnvironment"];
         };
+        /**
+         * AzureDevOpsAuth
+         * @description How refactorX signs in to an Azure DevOps organisation or collection (ADR 0028).
+         * @enum {string}
+         */
+        AzureDevOpsAuth: "pat" | "service_principal";
+        /** AzureDevOpsConnect */
+        AzureDevOpsConnect: {
+            auth_kind: components["schemas"]["AzureDevOpsAuth"];
+            /** Client Id */
+            client_id?: string | null;
+            /**
+             * Client Secret
+             * @description Microsoft Entra secret
+             */
+            client_secret?: string | null;
+            /** Tenant Id */
+            tenant_id?: string | null;
+            /**
+             * Token
+             * @description Personal access token
+             */
+            token?: string | null;
+            /** Url */
+            url: string;
+        };
+        /** AzureDevOpsCredentialInput */
+        AzureDevOpsCredentialInput: {
+            auth_kind: components["schemas"]["AzureDevOpsAuth"];
+            /** Client Id */
+            client_id?: string | null;
+            /**
+             * Client Secret
+             * @description Microsoft Entra secret
+             */
+            client_secret?: string | null;
+            /** Tenant Id */
+            tenant_id?: string | null;
+            /**
+             * Token
+             * @description Personal access token
+             */
+            token?: string | null;
+        };
+        /** AzureDevOpsHookSecret */
+        AzureDevOpsHookSecret: {
+            /** Events */
+            events: string[];
+            /**
+             * Password
+             * @description The service-hook secret, shown only to workspace admins
+             */
+            password: string;
+            /** Url */
+            url: string | null;
+            /** Username */
+            username: string;
+        };
+        /** AzureDevOpsHooks */
+        AzureDevOpsHooks: {
+            /** Events */
+            events?: string[];
+            /** Reason */
+            reason?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "manual";
+            /**
+             * Url
+             * @description Where Azure DevOps sends events (admins)
+             */
+            url?: string | null;
+            /** Username */
+            username?: string | null;
+        };
+        /** AzureDevOpsStatus */
+        AzureDevOpsStatus: {
+            /**
+             * Available
+             * @description Credentials can be stored (the server has CRP_SECRETS_KEY)
+             */
+            available: boolean;
+            /**
+             * Hook Address Known
+             * @description The server knows its public address, so service hooks can be created
+             */
+            hook_address_known: boolean;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Server Hosts
+             * @description Azure DevOps Server hosts this server may use
+             */
+            server_hosts: string[];
+        };
         /** Capability */
         Capability: {
             /** Id */
@@ -3381,6 +3617,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Provider */
+            provider?: ("github" | "azure_devops") | null;
             /** Publish Error */
             publish_error: string | null;
             /** Publish State */
@@ -4229,12 +4467,17 @@ export interface components {
             connected: boolean;
             /** Created At */
             created_at?: string | null;
+            hooks?: components["schemas"]["AzureDevOpsHooks"] | null;
             /** Id */
             id?: string | null;
             /** Installation Account */
             installation_account?: string | null;
+            /** Installation Id */
+            installation_id?: string | null;
             /** Last Full Review At */
             last_full_review_at?: string | null;
+            /** Provider */
+            provider?: ("github" | "azure_devops") | null;
             /**
              * Publish Checks
              * @default false
@@ -4267,7 +4510,7 @@ export interface components {
              */
             review_pushes: boolean;
             /** Status */
-            status?: ("active" | "access_removed" | "installation_revoked" | "installation_suspended") | null;
+            status?: ("active" | "access_removed" | "installation_revoked" | "installation_suspended" | "needs_attention") | null;
             /** Status Reason */
             status_reason?: string | null;
             /** Version */
@@ -4345,6 +4588,13 @@ export interface components {
             account: string;
             /** Account Type */
             account_type: string;
+            /** Api Version */
+            api_version?: string | null;
+            /** Attention */
+            attention?: string | null;
+            auth_kind?: components["schemas"]["AzureDevOpsAuth"] | null;
+            /** Credential Hint */
+            credential_hint?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4355,6 +4605,12 @@ export interface components {
              * Format: date-time
              */
             linked_at: string;
+            /**
+             * Provider
+             * @default github
+             * @enum {string}
+             */
+            provider: "github" | "azure_devops";
             /** Repositories */
             repositories: components["schemas"]["GitRepositoryResponse"][];
             /** Repository Selection */
@@ -4365,6 +4621,8 @@ export interface components {
             suspended: boolean;
             /** Synced At */
             synced_at: string | null;
+            /** Url */
+            url?: string | null;
         };
         /** GitLinkSkip */
         GitLinkSkip: {
@@ -4392,6 +4650,12 @@ export interface components {
             project_id: string | null;
             /** Project Name */
             project_name: string | null;
+            /**
+             * Provider
+             * @default github
+             * @enum {string}
+             */
+            provider: "github" | "azure_devops";
             /** Removed */
             removed: boolean;
         };
@@ -6447,6 +6711,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    azure_devops_status_v1_azure_devops_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AzureDevOpsStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -11238,6 +11531,73 @@ export interface operations {
             };
         };
     };
+    retry_hooks_v1_projects__project_id__git_connection_hooks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitConnectionResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     health_history_v1_projects__project_id__health_history_get: {
         parameters: {
             query?: {
@@ -13214,6 +13574,441 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_organisation_v1_workspaces__workspace_id__azure_devops_connections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AzureDevOpsConnect"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitInstallationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remove_organisation_v1_workspaces__workspace_id__azure_devops_connections__installation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                installation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replace_credential_v1_workspaces__workspace_id__azure_devops_connections__installation_id__credential_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                installation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AzureDevOpsCredentialInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitInstallationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    hook_secret_v1_workspaces__workspace_id__azure_devops_connections__installation_id__hook_secret_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                installation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AzureDevOpsHookSecret"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sync_organisation_v1_workspaces__workspace_id__azure_devops_connections__installation_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                installation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitInstallationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

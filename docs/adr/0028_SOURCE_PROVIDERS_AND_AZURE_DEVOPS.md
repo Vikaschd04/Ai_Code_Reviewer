@@ -1,6 +1,6 @@
 # ADR 0028 — Source providers and the Azure DevOps connector
 
-Status: accepted; to be implemented in P13 slice S1. Date: 26 November 2026. Owner: repository
+Status: accepted; implemented in P13 slice S1 (26 November 2026), verified against the labelled fake Azure DevOps; the live check waits for the pilot organisation. Date: 26 November 2026. Owner: repository
 owner (P13 decisions of 26 November 2026: Azure DevOps Services and Server, and GitHub, in the
 first release; report-only status during the pilot; hosting both as a service and inside the
 customer's network). Plan: [PR_REVIEW_CONNECTOR.md](../PR_REVIEW_CONNECTOR.md).
@@ -145,3 +145,39 @@ fake-Azure-DevOps tests:
 
 Plus the P06 GitHub suite unchanged, and a browser journey connecting a fake Azure DevOps
 organisation and seeing a PR review with its status.
+
+Implementation notes (S1, 26 November 2026):
+
+- **Code layout.**
+  - Interface and neutral errors: `crp_analysis/sources/provider.py` (`RepositoryClient`,
+    `SourceError` family, `Published`).
+  - GitHub: `GitHubRepository` in `sources/github.py`, delegating to the unchanged P06 client.
+  - Azure DevOps: `sources/azure_devops.py`.
+  - The worker (`crp_worker/git_review.py`) uses only the interface.
+- **Data model.** Migration 0017 reuses `git_installations` and `git_repositories`:
+  - `git_installations` gains the URL, auth kind, encrypted credential, its hint, API version,
+    encrypted hook secret and `attention`.
+  - `git_repositories` gains repository and project GUIDs.
+  - `git_connections.hooks` records the subscriptions or why they need manual set-up.
+  - Sources and intakes accept the mode `azure_devops`.
+- **Archive layout.** The Items ZIP's layout is decided against the commit's tree: it is
+  "wrapped" only when every entry sits under one folder the tree does not have.
+- **Summary thread.** Created with status *closed*, so it never blocks a "resolve all comments"
+  policy; edited in place through its first comment.
+- **Service hooks.**
+  - Subscriptions use `resourceDetailsToSend: all`. Payloads are never stored; reducing this to
+    *minimal* is a live-check item.
+  - Deliveries are keyed `subscriptionId:notificationId`.
+  - "Updated" events whose source commit was already reviewed queue nothing.
+  - The hook address is `CRP_PUBLIC_API_URL`, else the first allowed web origin.
+- **Access errors.** An access error during a review or refresh sets `attention`. Reviews and
+  events then stop until an admin replaces the sign-in (tested first).
+- **Status mapping.**
+  - `succeeded`: complete, nothing at the threshold.
+  - `failed`: threshold reached.
+  - `error`: incomplete or failed.
+- **Deferred.**
+  - Managed identity (with in-network deployments, S7).
+  - Fix pull requests on Azure DevOps.
+  - Inline threads (S5).
+- **Runbook.** [AZURE_DEVOPS.md](../AZURE_DEVOPS.md), including the live-check list.

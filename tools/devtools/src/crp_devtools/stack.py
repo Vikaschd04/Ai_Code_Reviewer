@@ -42,6 +42,7 @@ from crp_devtools.supervisor import ServiceSpec, Supervisor
 from crp_devtools.testing.fake_ai import FREE_MODEL as FAKE_AI_FREE_MODEL
 from crp_devtools.testing.fake_ai import MODEL as FAKE_AI_MODEL
 from crp_devtools.testing.fake_ai import FakeAiProvider
+from crp_devtools.testing.fake_azure_devops import FakeAzureDevOps
 from crp_devtools.testing.fake_github import FakeGitHub, generate_app_key
 from crp_devtools.testing.fixture_projects import prepare_fixture, zip_directory
 
@@ -259,6 +260,23 @@ def _e2e_github(work: Path, web_url: str, api_url: str) -> tuple[FakeGitHub, dic
     return fake, env
 
 
+def _e2e_azure_devops() -> tuple[FakeAzureDevOps, dict[str, str]]:
+    """Labelled fake Azure DevOps (organisation contoso, Commerce/storefront) and its settings.
+
+    Service hooks reach the API through the web origin's /v1 proxy, as the hook address falls
+    back to the first allowed web origin.
+    """
+    fake = FakeAzureDevOps(organisation="contoso")
+    repo = fake.add_repo(fake.add_project("Commerce"), "storefront")
+    fake.commit(repo, "main", dict(_E2E_SHOP), message="initial")
+    fake.start()
+    env = {
+        "CRP_AZURE_DEVOPS_SERVER_HOSTS": LOOPBACK,
+        "CRP_AZURE_DEVOPS_AUTHORITY_URL": fake.authority_url,
+    }
+    return fake, env
+
+
 def run_e2e(paths: DevPaths, playwright_args: list[str]) -> int:
     """Start throwaway PostgreSQL/Temporal/API/worker/web instances and run Playwright."""
     work = Path(tempfile.mkdtemp(prefix="crp-e2e-"))
@@ -279,6 +297,7 @@ def run_e2e(paths: DevPaths, playwright_args: list[str]) -> int:
         fake_ai_key, user_ai_key
     )  # labelled test double: no real model is called
     fake_github: FakeGitHub | None = None  # labelled test double: github.com is never contacted
+    fake_ado: FakeAzureDevOps | None = None  # labelled test double: dev.azure.com is never used
     exit_code = 1
     try:
         fake_ai.start()
@@ -325,6 +344,8 @@ def run_e2e(paths: DevPaths, playwright_args: list[str]) -> int:
             work, f"http://{LOOPBACK}:{web_port}", f"http://{LOOPBACK}:{api_port}"
         )
         env.update(github_env)
+        fake_ado, ado_env = _e2e_azure_devops()
+        env.update(ado_env)
         migrate_and_provision(settings_from_env(env))
         subprocess.run([pnpm(), "--filter", WEB_PACKAGE, "build"], cwd=paths.repo, check=True)  # noqa: S603
         web_args = [
@@ -362,6 +383,9 @@ def run_e2e(paths: DevPaths, playwright_args: list[str]) -> int:
                 "CRP_E2E_AI_USER_KEY": user_ai_key,
                 "CRP_E2E_MALICIOUS_ZIP": str(fixtures["malicious"]),
                 "CRP_E2E_GITHUB_URL": fake_github.base_url,
+                "CRP_E2E_ADO_URL": fake_ado.root_url,
+                "CRP_E2E_ADO_ORG_URL": fake_ado.base_url,
+                "CRP_E2E_ADO_PAT": fake_ado.pat,  # the fake's own test token
             }
         )
         result = subprocess.run(  # noqa: S603
@@ -376,6 +400,8 @@ def run_e2e(paths: DevPaths, playwright_args: list[str]) -> int:
         fake_ai.stop()
         if fake_github is not None:
             fake_github.stop()
+        if fake_ado is not None:
+            fake_ado.stop()
         temporal.stop()
         cluster.stop()
         if exit_code != 0:

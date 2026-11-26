@@ -1,4 +1,5 @@
-"""Shared GitHub connection helpers for routes and webhook handling (P06; ADR 0015)."""
+"""Shared Git connection helpers for routes and webhook handling: GitHub (P06; ADR 0015) and
+Azure DevOps (P13; ADR 0028)."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from crp_core.db.models import (
     Project,
     Snapshot,
 )
-from crp_core.domain.states import CodeReviewState
+from crp_core.domain.states import AzureDevOpsAuth, CodeReviewState, GitProvider
 from crp_core.workflows.gateway import WorkflowGateway, WorkflowUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ def repository_response(
 ) -> GitRepositoryResponse:
     return GitRepositoryResponse(
         id=repo.id,
+        provider="azure_devops" if repo.external_key else "github",
         full_name=repo.full_name,
         default_branch=repo.default_branch,
         private=repo.private,
@@ -71,8 +73,10 @@ def repository_response(
 def installation_response(
     installation: GitInstallation, repos: list[GitRepositoryResponse]
 ) -> GitInstallationResponse:
+    azure = installation.provider == GitProvider.AZURE_DEVOPS.value
     return GitInstallationResponse(
         id=installation.id,
+        provider="azure_devops" if azure else "github",
         account=installation.account_login,
         account_type=installation.account_type,
         repository_selection=installation.repository_selection,
@@ -81,6 +85,11 @@ def installation_response(
         linked_at=installation.created_at,
         synced_at=installation.synced_at,
         repositories=repos,
+        url=installation.base_url if azure else None,
+        auth_kind=AzureDevOpsAuth(installation.auth_kind) if installation.auth_kind else None,
+        credential_hint=installation.credential_hint,
+        api_version=installation.api_version,
+        attention=installation.attention,
     )
 
 
@@ -120,8 +129,8 @@ async def store_repositories(
             repo.private = bool(item.get("private", repo.private))
             repo.archived = bool(item.get("archived", repo.archived))
             repo.removed_at = None
-    for external, repo in existing.items():
-        if external not in seen and repo.removed_at is None:
+    for known, repo in existing.items():
+        if known not in seen and repo.removed_at is None:
             repo.removed_at = now
     installation.synced_at = now
 
@@ -129,7 +138,7 @@ async def store_repositories(
 async def sync_installation(
     session: AsyncSession, client: GitHubClient, installation: GitInstallation
 ) -> None:
-    listed = await client.installation_repositories(installation.external_id)
+    listed = await client.installation_repositories(installation.external_id or 0)
     await store_repositories(session, installation, listed)
 
 
@@ -224,12 +233,15 @@ async def cancel_reviews(workflows: WorkflowGateway, review_ids: list[uuid.UUID]
 def connection_status(
     installation: GitInstallation, repository: GitRepository
 ) -> tuple[str, str | None]:
+    label = "Azure DevOps" if installation.provider == GitProvider.AZURE_DEVOPS.value else "GitHub"
     if installation.revoked_at is not None:
         return "installation_revoked", "The GitHub App was uninstalled from this account."
     if installation.suspended_at is not None:
         return "installation_suspended", "The GitHub App installation is suspended on GitHub."
+    if installation.attention is not None:
+        return "needs_attention", installation.attention
     if repository.removed_at is not None:
-        return "access_removed", "refactorX no longer has access to this repository on GitHub."
+        return "access_removed", f"refactorX no longer has access to this repository on {label}."
     return "active", None
 
 
@@ -264,6 +276,8 @@ async def publish_target(
     if row is None:
         return None, "The repository is no longer connected to this project."
     connection, repository, installation = row
+    if installation.provider != GitProvider.GITHUB.value:
+        return None, "Opening pull requests on Azure DevOps comes in a later release."
     status, reason = connection_status(installation, repository)
     if status != "active":
         return None, reason
@@ -288,7 +302,9 @@ async def publish_target(
     listed = capture.get("executable") if isinstance(capture, dict) else None
     return (
         PublishTarget(
-            RepoAccess(installation.external_id, repository.external_id, repository.full_name),
+            RepoAccess(
+                installation.external_id or 0, repository.external_id or 0, repository.full_name
+            ),
             snapshot.git_ref,
             snapshot.git_commit,
             snapshot.git_tree_sha or "",

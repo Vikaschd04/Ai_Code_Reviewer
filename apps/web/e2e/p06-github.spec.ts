@@ -55,7 +55,7 @@ test("GitHub: verified linking, reviews, a published check and a workspace pull 
   // Link the GitHub account: the fake asks for consent and sends the browser back.
   await page
     .getByRole("navigation", { name: "Primary" })
-    .getByRole("link", { name: "GitHub" })
+    .getByRole("link", { name: "Repositories" })
     .click();
   await expect(page.getByTestId("github-connect")).toBeVisible();
   await page.getByTestId("github-confirm").click();

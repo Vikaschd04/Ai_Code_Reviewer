@@ -225,3 +225,8 @@ export const EDIT_FLAGS: Record<string, string> = {
 export function editFlag(code: string): string {
   return EDIT_FLAGS[code] ?? code;
 }
+
+/** The Git provider's name for plain sentences ("Open on Azure DevOps"). */
+export function providerLabel(provider: string | null | undefined): string {
+  return provider === "azure_devops" ? "Azure DevOps" : "GitHub";
+}

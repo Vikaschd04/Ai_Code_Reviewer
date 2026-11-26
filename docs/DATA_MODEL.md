@@ -80,6 +80,23 @@ Retention: deleting a project removes its connection, reviews, deliveries' revie
 
 Retention: deleting a workspace deletes its files, events, checks and derived copies (with their scans and findings); deleting the project or the upload deletes the workspace. Revision blobs are shared content-addressed objects (no separate GC yet, K-P01-03).
 
+## Added in P13 S1 (migration `0017`, ADR 0028)
+
+- `git_installations` can be an Azure DevOps organisation or Server collection (`provider` =
+  `azure_devops`; CHECK `provider_fields`):
+  - `external_id` becomes nullable (GitHub only);
+  - new columns: `base_url` (unique per workspace), `auth_kind` (`pat`/`service_principal`,
+    CHECK), `credential_ciphertext` and `hook_secret_ciphertext` (`v1.…`, bound to
+    `azure-devops-credential|hook:{workspace}:{url}`), `credential_hint`, `api_version`;
+  - `attention`: the plain reason reviews stop until the sign-in is replaced.
+- `git_repositories`:
+  - `external_id` nullable;
+  - `external_key` (repository GUID, unique per installation) and `scope_key` (project GUID);
+  - CHECK `external_identity`.
+- `git_connections.hooks` (JSON): `{state: ready|manual, subscriptions, reason}`.
+- `sources.mode` and `intakes.mode` accept `azure_devops`; `git_deliveries.provider` accepts it.
+- The downgrade removes Azure DevOps rows first.
+
 ## Target model
 
 All domain records are workspace/project scoped. UUIDs are opaque identifiers, not authorization. Source identity works without Git.

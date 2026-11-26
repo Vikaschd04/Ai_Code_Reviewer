@@ -32,6 +32,18 @@ import httpx
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+from crp_analysis.sources import publication
+from crp_analysis.sources.provider import (
+    ArchiveRoot,
+    Published,
+    PullRequest,
+    SourceAccessError,
+    SourceConflictError,
+    SourceError,
+    SourceNotFoundError,
+    SourceUnavailableError,
+)
+from crp_analysis.sources.provider import TreeEntry as TreeEntry  # re-exported (P06 callers)
 from crp_core.config import Settings, is_loopback_host
 from crp_core.local_secrets import SecretFileError, read_secret_file
 
@@ -211,29 +223,23 @@ def git_blob_id(data: bytes) -> str:
 # -- errors ----------------------------------------------------------------------------------------
 
 
-class GitHubError(Exception):
+class GitHubError(SourceError):
     """A GitHub request failed. ``code`` is stable; ``message`` is safe to show and log."""
 
-    def __init__(self, code: str, message: str, status: int | None = None) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status = status
 
-
-class GitHubUnavailableError(GitHubError):
+class GitHubUnavailableError(GitHubError, SourceUnavailableError):
     """GitHub could not be reached, failed (5xx) or rate-limited us; retry later."""
 
 
-class GitHubAccessError(GitHubError):
+class GitHubAccessError(GitHubError, SourceAccessError):
     """The installation, repository or permission is no longer available to the app."""
 
 
-class GitHubNotFoundError(GitHubError):
+class GitHubNotFoundError(GitHubError, SourceNotFoundError):
     """The branch, commit or pull request does not exist (or is not visible)."""
 
 
-class GitHubConflictError(GitHubError):
+class GitHubConflictError(GitHubError, SourceConflictError):
     """GitHub refused the change (for example, a branch that already exists)."""
 
 
@@ -249,15 +255,6 @@ class RepoAccess:
     def path(self) -> str:
         owner, _, name = self.full_name.partition("/")
         return f"/repos/{quote(owner, safe='')}/{quote(name, safe='')}"
-
-
-@dataclass(frozen=True, slots=True)
-class TreeEntry:
-    path: str
-    mode: str  # 100644, 100755, 120000 (symlink), 160000 (submodule), 040000 (tree)
-    kind: str  # blob, tree, commit
-    sha: str
-    size: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -855,3 +852,81 @@ class GitHubClient:
         return await self._pages(
             "/user/installations", user_token, "listing your installations", "installations"
         )
+
+
+class GitHubRepository:
+    """The provider interface (``RepositoryClient``) for one GitHub repository (P13; ADR 0028).
+
+    It delegates to ``GitHubClient`` with the repository's installation, so behaviour is exactly
+    P06's: a check run on the commit, one summary comment per pull request edited in place.
+    """
+
+    provider = "github"
+    label = "GitHub"
+    archive_root: ArchiveRoot = "always"
+
+    def __init__(self, client: GitHubClient, access: RepoAccess) -> None:
+        self.client = client
+        self.access = access
+
+    @property
+    def full_name(self) -> str:
+        return self.access.full_name
+
+    async def branch_head(self, branch: str) -> str:
+        return await self.client.branch_head(self.access, branch)
+
+    async def pull_request(self, number: int) -> PullRequest:
+        pull = await self.client.pull_request(self.access, number)
+        return PullRequest(
+            number=pull.number,
+            state=pull.state,
+            title=pull.title,
+            author=pull.author,
+            url=pull.url,
+            head_sha=pull.head_sha,
+            head_ref=pull.head_ref,
+            base_sha=pull.base_sha,
+            base_ref=pull.base_ref,
+            fork=pull.fork,
+            draft=pull.draft,
+        )
+
+    async def merge_base(self, base: str, head: str) -> str:
+        return await self.client.merge_base(self.access, base, head)
+
+    async def download_archive(self, sha: str, sink: IO[bytes], *, max_bytes: int) -> int:
+        return await self.client.download_archive(self.access, sha, sink, max_bytes=max_bytes)
+
+    async def commit_tree(self, sha: str) -> str:
+        return await self.client.commit_tree(self.access, sha)
+
+    async def tree(self, tree_sha: str) -> tuple[list[TreeEntry], bool]:
+        return await self.client.tree(self.access, tree_sha)
+
+    async def blob(self, sha: str, *, max_bytes: int) -> bytes:
+        return await self.client.blob(self.access, sha, max_bytes=max_bytes)
+
+    async def publish(
+        self,
+        info: dict[str, Any],
+        result: dict[str, Any],
+        threshold: str,
+        link: str | None,
+        previous: Published,
+    ) -> Published:
+        check = publication.check_run_payload(info, result, threshold, link)
+        check_id = previous.status_id
+        if check_id is not None:
+            await self.client.update_check_run(self.access, check_id, check)
+        else:
+            check_id = await self.client.create_check_run(self.access, check)
+        comment_id = None
+        if info.get("pr_number") is not None:
+            comment_id = await self.client.upsert_comment(
+                self.access,
+                int(info["pr_number"]),
+                publication.comment_body(info, result, link),
+                previous.summary_id,
+            )
+        return Published(check_id, comment_id)

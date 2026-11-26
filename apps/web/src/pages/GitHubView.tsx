@@ -9,10 +9,13 @@ import {
 import {
   connectRepository,
   disconnectRepository,
+  fetchAzureDevOpsHookSecret,
+  fetchAzureDevOpsStatus,
   fetchGitConnection,
   fetchGitHubStatus,
   listCodeReviews,
   listGitInstallations,
+  retryGitHooks,
   startCodeReview,
   updateGitConnection,
 } from "../api/endpoints";
@@ -21,13 +24,16 @@ import { REVIEW_ACTIVE, ReviewOutcome, ReviewTarget } from "../components/GitHub
 import { Icon } from "../components/Icon";
 import { StatusBadge } from "../components/Status";
 import { formatRelative } from "../lib/format";
+import { providerLabel } from "../lib/labels";
 import { navigate } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 
-const PUBLISHED: Record<string, string> = {
-  published: "Posted to GitHub",
-  failed: "Could not post to GitHub",
-};
+function published(review: CodeReview): string | null {
+  const where = providerLabel(review.provider);
+  if (review.publish_state === "published") return `Posted to ${where}`;
+  if (review.publish_state === "failed") return `Could not post to ${where}`;
+  return null;
+}
 
 type Flag =
   | "review_pushes"
@@ -54,10 +60,17 @@ function ConnectCard({
   const [error, setError] = useState<string | null>(null);
   if (installations.error) return <Alert tone="bad">{installations.error}</Alert>;
   if (!installations.data) return <Loading />;
-  const repos = installations.data
-    .filter((i) => !i.revoked && !i.suspended)
-    .flatMap((i) => i.repositories)
-    .filter((r) => !r.removed && !r.project_id);
+  const usable = installations.data.filter((i) => !i.revoked && !i.suspended && !i.attention);
+  const groups = (["github", "azure_devops"] as const)
+    .map((provider) => ({
+      provider,
+      repos: usable
+        .filter((i) => i.provider === provider)
+        .flatMap((i) => i.repositories)
+        .filter((r) => !r.removed && !r.project_id),
+    }))
+    .filter((group) => group.repos.length > 0);
+  const repos = groups.flatMap((group) => group.repos);
   return (
     <section
       className="card stack"
@@ -66,17 +79,17 @@ function ConnectCard({
     >
       <div className="stack stack-xs">
         <h2 id="connect-repo" className="card-title">
-          <Icon name="branch" size={16} /> Connect a GitHub repository
+          <Icon name="branch" size={16} /> Connect a repository
         </h2>
         <p className="card-sub">
           refactorX reviews the default branch right away and then every push and pull request.
-          Nothing is posted to GitHub until you allow it below.
+          Nothing is posted to the repository until you allow it.
         </p>
       </div>
       {repos.length === 0 ? (
         <p className="small secondary">
-          No repository is available. <a href="#/github">Link a GitHub account</a> or share more
-          repositories with the refactorX app.
+          No repository is available. <a href="#/github">Connect GitHub or Azure DevOps</a>, or give
+          refactorX access to more repositories.
         </p>
       ) : (
         <form
@@ -107,10 +120,14 @@ function ConnectCard({
               }}
             >
               <option value="">Choose a repository…</option>
-              {repos.map((repo) => (
-                <option key={repo.id} value={repo.id}>
-                  {repo.full_name}
-                </option>
+              {groups.map((group) => (
+                <optgroup key={group.provider} label={providerLabel(group.provider)}>
+                  {group.repos.map((repo) => (
+                    <option key={repo.id} value={repo.id}>
+                      {repo.full_name}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </label>
@@ -126,10 +143,12 @@ function ConnectCard({
 
 function RepositoryCard({
   projectId,
+  workspaceId,
   connection,
   onChange,
 }: {
   projectId: string;
+  workspaceId: string;
   connection: GitConnection;
   onChange: () => void;
 }) {
@@ -167,7 +186,8 @@ function RepositoryCard({
             <Icon name="branch" size={16} /> <span className="mono">{repo?.full_name}</span>
           </h2>
           <p className="card-sub">
-            Default branch <span className="mono">{repo?.default_branch}</span>
+            {providerLabel(connection.provider)} · default branch{" "}
+            <span className="mono">{repo?.default_branch}</span>
             {connection.installation_account ? ` · via ${connection.installation_account}` : ""}
           </p>
         </div>
@@ -182,6 +202,14 @@ function RepositoryCard({
         )}
       </div>
       {connection.status_reason ? <Alert tone="warn">{connection.status_reason}</Alert> : null}
+      {connection.hooks ? (
+        <HooksNote
+          projectId={projectId}
+          workspaceId={workspaceId}
+          connection={connection}
+          onChange={onChange}
+        />
+      ) : null}
       {active ? (
         <div className="row">
           <button
@@ -274,6 +302,114 @@ function RepositoryCard({
   );
 }
 
+/** Azure DevOps service hooks: ready, or what an admin enters by hand (technical details
+ * collapsed; the password only on request). */
+function HooksNote({
+  projectId,
+  workspaceId,
+  connection,
+  onChange,
+}: {
+  projectId: string;
+  workspaceId: string;
+  connection: GitConnection;
+  onChange: () => void;
+}) {
+  const hooks = connection.hooks;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState<string | null>(null);
+  if (!hooks) return null;
+  if (hooks.state === "ready") {
+    return (
+      <p className="small secondary" data-testid="hooks-ready">
+        <Icon name="check" size={13} /> Azure DevOps tells refactorX about pushes and pull requests.
+      </p>
+    );
+  }
+  const installation = connection.installation_id ?? null;
+  return (
+    <Alert tone="warn">
+      <span className="stack stack-sm" data-testid="hooks-manual">
+        <span>
+          Azure DevOps does not yet tell refactorX about changes, so reviews start only by hand.
+          {hooks.reason ? ` ${hooks.reason}` : ""}
+        </span>
+        {connection.can_edit ? (
+          <>
+            <span className="row">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setError(null);
+                  retryGitHooks(projectId).then(
+                    () => {
+                      setBusy(false);
+                      onChange();
+                    },
+                    (caught: unknown) => {
+                      setError(describeError(caught));
+                      setBusy(false);
+                    },
+                  );
+                }}
+              >
+                {busy ? "Trying…" : "Try again"}
+              </button>
+            </span>
+            <Disclosure summary="Set it up by hand in Azure DevOps">
+              <ol className="numbered-steps small">
+                <li>
+                  In the Azure DevOps project, open Project settings → Service hooks and create a
+                  Web Hooks subscription for each event: {(hooks.events ?? []).join(", ")}.
+                </li>
+                <li>
+                  Filter it to this repository. Send it to{" "}
+                  <span className="mono wrap-anywhere">{hooks.url ?? "(unknown address)"}</span>{" "}
+                  with basic authentication, user <span className="mono">{hooks.username}</span>.
+                </li>
+                <li className="stack stack-xs">
+                  <span>Use this password:</span>
+                  {password ? (
+                    <span className="mono wrap-anywhere" data-testid="hook-password">
+                      {password}
+                    </span>
+                  ) : (
+                    <span className="row">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={!installation}
+                        onClick={() => {
+                          if (!installation) return;
+                          fetchAzureDevOpsHookSecret(workspaceId, installation).then(
+                            (secret) => {
+                              setPassword(secret.password);
+                            },
+                            (caught: unknown) => {
+                              setError(describeError(caught));
+                            },
+                          );
+                        }}
+                      >
+                        Show the password
+                      </button>
+                    </span>
+                  )}
+                </li>
+              </ol>
+            </Disclosure>
+          </>
+        ) : null}
+        {error ? <span>{error}</span> : null}
+      </span>
+    </Alert>
+  );
+}
+
 function SettingsCard({
   projectId,
   connection,
@@ -297,6 +433,7 @@ function SettingsCard({
   const [saved, setSaved] = useState(false);
   const edit = connection.can_edit;
   const branch = connection.repository?.default_branch ?? "the default branch";
+  const azure = connection.provider === "azure_devops";
   const flags: { key: Flag; label: string; hint?: string }[] = [
     { key: "review_pushes", label: `Review every push to ${branch}` },
     { key: "review_pull_requests", label: "Review pull requests" },
@@ -305,16 +442,26 @@ function SettingsCard({
       label: "Also review pull requests from forks automatically",
       hint: "Anyone can open a pull request from a fork; off means someone starts those by hand.",
     },
-    {
-      key: "publish_checks",
-      label: "Post a check and one summary comment on GitHub",
-      hint: "New problems appear on the pull request's changed lines.",
-    },
-    {
-      key: "publish_pull_requests",
-      label: "Allow opening pull requests with checked fixes",
-      hint: "A person still clicks Open pull request; refactorX never merges.",
-    },
+    azure
+      ? {
+          key: "publish_checks",
+          label: "Post a status and one summary comment on Azure DevOps",
+          hint: "The status only informs unless your branch policy requires it.",
+        }
+      : {
+          key: "publish_checks",
+          label: "Post a check and one summary comment on GitHub",
+          hint: "New problems appear on the pull request's changed lines.",
+        },
+    ...(azure
+      ? []
+      : [
+          {
+            key: "publish_pull_requests" as const,
+            label: "Allow opening pull requests with checked fixes",
+            hint: "A person still clicks Open pull request; refactorX never merges.",
+          },
+        ]),
   ];
 
   function save() {
@@ -367,7 +514,8 @@ function SettingsCard({
       </div>
       <div className="form-grid">
         <label>
-          Make the check fail for new problems that are at least
+          {azure ? "Mark the status failed" : "Make the check fail"} for new problems that are at
+          least
           <select
             value={draft.check_fail_threshold}
             disabled={!edit || !draft.publish_checks}
@@ -455,8 +603,8 @@ function ReviewList({ reviews }: { reviews: CodeReview[] }) {
                 <td>
                   <span className="stack stack-xs">
                     <ReviewOutcome review={review} />
-                    {review.publish_state && PUBLISHED[review.publish_state] ? (
-                      <span className="small muted">{PUBLISHED[review.publish_state]}</span>
+                    {published(review) ? (
+                      <span className="small muted">{published(review)}</span>
                     ) : null}
                   </span>
                 </td>
@@ -470,7 +618,8 @@ function ReviewList({ reviews }: { reviews: CodeReview[] }) {
   );
 }
 
-/** Project tab: the connected GitHub repository, what is reviewed or posted, and its reviews. */
+/** Project tab: the connected repository (GitHub or Azure DevOps), what is reviewed or posted,
+ * and its reviews. */
 /** ``settings``: connect and configure the repository; ``reviews``: reviews of its branches and
  * pull requests (shown with the project's uploads). */
 export function GitHubView({
@@ -483,6 +632,7 @@ export function GitHubView({
   part?: "settings" | "reviews";
 }) {
   const status = useAsync((signal) => fetchGitHubStatus(signal), []);
+  const azure = useAsync((signal) => fetchAzureDevOpsStatus(signal), []);
   const [refresh, setRefresh] = useState(0);
   const connection = useAsync(
     (signal) => fetchGitConnection(projectId, signal),
@@ -511,16 +661,17 @@ export function GitHubView({
 
   if (status.error) return <Alert tone="bad">{status.error}</Alert>;
   if (connection.error) return <Alert tone="bad">{connection.error}</Alert>;
-  if (!status.data || !connection.data) return part === "reviews" ? null : <Loading />;
+  if (!status.data || !azure.data || !connection.data)
+    return part === "reviews" ? null : <Loading />;
   if (part === "reviews") {
     if (!connection.data.connected) return null;
     if (reviews.error) return <Alert tone="bad">{reviews.error}</Alert>;
     return reviews.data ? <ReviewList reviews={reviews.data} /> : <Loading />;
   }
-  if (!status.data.available && !connection.data.connected) {
+  if (!status.data.available && !azure.data.available && !connection.data.connected) {
     return (
       <section className="card" data-testid="github-not-set-up">
-        <Empty title="GitHub is not set up on this server">
+        <Empty title="Repositories are not set up on this server">
           <p className="secondary">Uploads and folder captures work without it.</p>
           {status.data.admin_hint ? (
             <Disclosure summary="How to set it up">
@@ -539,7 +690,7 @@ export function GitHubView({
       <ConnectCard projectId={projectId} workspaceId={workspaceId} onDone={reload} />
     ) : (
       <section className="card">
-        <Empty title="No GitHub repository connected">
+        <Empty title="No repository connected">
           <p className="small secondary">A workspace admin can connect one.</p>
         </Empty>
       </section>
@@ -548,7 +699,12 @@ export function GitHubView({
   return (
     <div className="stack">
       <div className="split">
-        <RepositoryCard projectId={projectId} connection={connection.data} onChange={reload} />
+        <RepositoryCard
+          projectId={projectId}
+          workspaceId={workspaceId}
+          connection={connection.data}
+          onChange={reload}
+        />
         <SettingsCard projectId={projectId} connection={connection.data} onSaved={reload} />
       </div>
     </div>

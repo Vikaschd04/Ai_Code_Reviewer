@@ -121,6 +121,31 @@ def _archive_root(infos: list[zipfile.ZipInfo]) -> str:
     return roots.pop() + "/"
 
 
+def wrapped_in_root(archive: IO[bytes], tree_paths: list[str]) -> bool:
+    """Whether a provider's commit archive wraps the repository in one extra top-level folder.
+
+    True when every entry sits under one folder that the commit's own tree does not have at its
+    root (a repository whose files all live in ``src/`` is not wrapped). Used for providers whose
+    archive layout is not fixed (Azure DevOps; ADR 0028).
+    """
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            names = [info.filename for info in zf.infolist()]
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise IntakeRejectedError(
+            "unsupported_archive", "The repository archive is not a readable ZIP archive."
+        ) from exc
+    finally:
+        archive.seek(0)
+    if not names or any("/" not in name for name in names):
+        return False
+    roots = {name.split("/", 1)[0] for name in names}
+    if len(roots) != 1:
+        return False
+    root = roots.pop()
+    return not all(path.startswith(root + "/") for path in tree_paths)
+
+
 def _plan(
     zf: zipfile.ZipFile,
     archive_bytes: int,

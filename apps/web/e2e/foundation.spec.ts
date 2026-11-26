@@ -34,7 +34,7 @@ test("shows real service readiness on the operations page", async ({ page }) => 
   // GitHub is set up on the E2E stack and appears under Administration.
   await expect(page.getByRole("list", { name: "Coming soon" })).toHaveCount(0);
   await expect(
-    page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "GitHub" }),
+    page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Repositories" }),
   ).toBeVisible();
 });
 

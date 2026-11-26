@@ -1,4 +1,7 @@
-"""Code reviews of connected GitHub repositories (P06; ADR 0015).
+"""Code reviews of connected repositories: GitHub (P06; ADR 0015) and Azure DevOps (P13; ADR 0028).
+
+The pipeline talks to providers only through ``RepositoryClient``
+(``crp_analysis.sources.provider``), so both providers share every step below.
 
 A review follows these steps:
 1. It resolves the newest commit of its branch or pull request when it runs, so late, duplicate or
@@ -41,7 +44,13 @@ with workflow.unsafe.imports_passed_through():
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from crp_analysis.inventory import build_inventory
-    from crp_analysis.sources import publication
+    from crp_analysis.sources.azure_devops import (
+        AzureDevOpsClient,
+        AzureDevOpsRepository,
+        Credential,
+        RepoRef,
+        credential_context,
+    )
     from crp_analysis.sources.capture import reconcile_with_tree
     from crp_analysis.sources.changes import (
         ChangeSet,
@@ -50,15 +59,25 @@ with workflow.unsafe.imports_passed_through():
         impacted_files,
     )
     from crp_analysis.sources.github import (
-        GitHubAccessError,
         GitHubClient,
-        GitHubError,
-        GitHubNotFoundError,
-        GitHubUnavailableError,
+        GitHubRepository,
         RepoAccess,
         resolve_github,
     )
-    from crp_analysis.zip_intake import GitArchiveOptions, IntakeRejectedError, process_zip
+    from crp_analysis.sources.provider import (
+        Published,
+        RepositoryClient,
+        SourceAccessError,
+        SourceError,
+        SourceNotFoundError,
+        SourceUnavailableError,
+    )
+    from crp_analysis.zip_intake import (
+        GitArchiveOptions,
+        IntakeRejectedError,
+        process_zip,
+        wrapped_in_root,
+    )
     from crp_core.artifacts import ArtifactStore
     from crp_core.config import Settings
     from crp_core.db.models import (
@@ -85,6 +104,7 @@ with workflow.unsafe.imports_passed_through():
         ScanState,
         SourceMode,
     )
+    from crp_core.secret_box import SecretBoxError, secret_box
     from crp_core.workflows.contracts import (
         EXTRACTOR_NAMES,
         GIT_REVIEW_WORKFLOW_NAME,
@@ -158,11 +178,16 @@ class _Context:
     requested_by: UUID | None
     connection_id: UUID
     source_id: UUID
-    access: RepoAccess
+    provider: str
+    installation_id: UUID
+    repo: RepositoryClient
     default_branch: str
     review_forks: bool
     reconcile_days: int
     last_full_review_at: datetime | None
+
+
+_LABELS = {GitProvider.GITHUB.value: "GitHub", GitProvider.AZURE_DEVOPS.value: "Azure DevOps"}
 
 
 def details_link(settings: Settings, review_id: UUID) -> str | None:
@@ -186,6 +211,8 @@ class GitReviewActivities:
         self._sessions = sessions
         self._cancel_review = cancel_review
         self._client: GitHubClient | None = None
+        # Azure DevOps clients per connection and stored credential (closed in ``close``).
+        self._azure: dict[tuple[UUID, str], AzureDevOpsClient] = {}
 
     def _github(self) -> GitHubClient:
         if self._client is None:
@@ -202,6 +229,66 @@ class GitReviewActivities:
     async def close(self) -> None:
         if self._client is not None:
             await self._client.close()
+        for client in self._azure.values():
+            await client.close()
+        self._azure.clear()
+
+    def _repository(
+        self, installation: GitInstallation, repository: GitRepository
+    ) -> RepositoryClient:
+        """The provider client for one connected repository."""
+        if installation.provider == GitProvider.GITHUB.value:
+            return GitHubRepository(
+                self._github(),
+                RepoAccess(
+                    installation.external_id or 0,
+                    repository.external_id or 0,
+                    repository.full_name,
+                ),
+            )
+        if not (repository.external_key and repository.scope_key and installation.base_url):
+            raise ReviewStop(
+                CodeReviewState.FAILED,
+                "repository_disconnected",
+                "The repository's Azure DevOps details are incomplete; connect it again.",
+            )
+        ciphertext = installation.credential_ciphertext or ""
+        key = (installation.id, ciphertext)
+        client = self._azure.get(key)
+        if client is None:
+            box = secret_box(self._settings)
+            if box is None:
+                raise ReviewStop(
+                    CodeReviewState.FAILED,
+                    "secrets_unavailable",
+                    "This server cannot read stored Azure DevOps credentials (CRP_SECRETS_KEY). "
+                    "Nothing was read from Azure DevOps.",
+                )
+            try:
+                plain = box.decrypt(
+                    ciphertext, credential_context(installation.workspace_id, installation.base_url)
+                )
+            except SecretBoxError as exc:
+                raise ReviewStop(
+                    CodeReviewState.FAILED,
+                    "credential_unreadable",
+                    "The saved Azure DevOps credential cannot be read (the server's secret "
+                    "changed); an admin enters it again under Repositories.",
+                ) from exc
+            for stale in [k for k in self._azure if k[0] == installation.id]:
+                self._azure.pop(stale)  # replaced credential; closed with the activities
+            client = AzureDevOpsClient(
+                installation.base_url,
+                Credential.from_json(plain),
+                api_version=installation.api_version,
+                authority_url=self._settings.azure_devops_authority_url,
+                timeout=self._settings.azure_devops_request_timeout_seconds,
+            )
+            self._azure[key] = client
+        return AzureDevOpsRepository(
+            client,
+            RepoRef(repository.scope_key, repository.external_key, repository.full_name),
+        )
 
     # -- state helpers ------------------------------------------------------------------------
 
@@ -260,11 +347,14 @@ class GitReviewActivities:
                     "The repository was disconnected from this project.",
                 )
             connection, repository, installation = row
+            label = _LABELS.get(installation.provider, installation.provider)
             if installation.revoked_at is not None:
                 raise ReviewStop(
                     CodeReviewState.FAILED,
                     "installation_revoked",
-                    "The GitHub App was uninstalled; reconnect it to review this repository.",
+                    "The GitHub App was uninstalled; reconnect it to review this repository."
+                    if installation.provider == GitProvider.GITHUB.value
+                    else f"The {label} connection was removed; connect it again.",
                 )
             if installation.suspended_at is not None:
                 raise ReviewStop(
@@ -272,11 +362,15 @@ class GitReviewActivities:
                     "installation_suspended",
                     "The GitHub App installation is suspended on GitHub.",
                 )
+            if installation.attention is not None:
+                raise ReviewStop(
+                    CodeReviewState.FAILED, "connection_needs_attention", installation.attention
+                )
             if repository.removed_at is not None:
                 raise ReviewStop(
                     CodeReviewState.FAILED,
                     "repository_access_removed",
-                    "refactorX no longer has access to this repository on GitHub.",
+                    f"refactorX no longer has access to this repository on {label}.",
                 )
             context = _Context(
                 review_id=review.id,
@@ -290,9 +384,9 @@ class GitReviewActivities:
                 requested_by=review.requested_by,
                 connection_id=connection.id,
                 source_id=connection.source_id,
-                access=RepoAccess(
-                    installation.external_id, repository.external_id, repository.full_name
-                ),
+                provider=installation.provider,
+                installation_id=installation.id,
+                repo=self._repository(installation, repository),
                 default_branch=repository.default_branch,
                 review_forks=connection.review_forks,
                 reconcile_days=connection.reconcile_days,
@@ -300,26 +394,30 @@ class GitReviewActivities:
             )
             return context, review
 
-    async def _record_access_loss(self, context: _Context, exc: GitHubAccessError) -> None:
-        """Mirror what GitHub said about the installation so later reviews fail fast."""
+    async def _record_access_loss(self, context: _Context, exc: SourceAccessError) -> None:
+        """Mirror what the provider said about the access so later reviews fail fast."""
         now = datetime.now(UTC)
         async with transaction(self._sessions) as session:
-            installation = (
-                await session.execute(
-                    select(GitInstallation).where(
-                        GitInstallation.provider == GitProvider.GITHUB.value,
-                        GitInstallation.external_id == context.access.installation_id,
-                    )
-                )
-            ).scalar_one_or_none()
+            installation = await session.get(
+                GitInstallation, context.installation_id, with_for_update=True
+            )
             if installation is None:
                 return
-            if exc.code == "installation_not_found":
+            if installation.provider == GitProvider.AZURE_DEVOPS.value:
+                installation.attention = (
+                    f"Azure DevOps stopped accepting refactorX's access ({exc.message}). "
+                    "An admin updates the credential or its permissions under Repositories."
+                )[:1000]
+            elif exc.code == "installation_not_found":
                 installation.revoked_at = installation.revoked_at or now
             elif exc.code == "installation_suspended":
                 installation.suspended_at = installation.suspended_at or now
-        if self._client is not None:
-            self._client.forget_tokens(context.access.installation_id)
+            external = installation.external_id
+        if isinstance(context.repo, AzureDevOpsRepository):
+            for stale in [k for k in self._azure if k[0] == context.installation_id]:
+                await self._azure.pop(stale).close()
+        elif self._client is not None and external is not None:
+            self._client.forget_tokens(external)
 
     # -- prepare --------------------------------------------------------------------------------
 
@@ -357,17 +455,21 @@ class GitReviewActivities:
         except ReviewStop as stop:
             await self._end(review_id, stop.state, code=stop.code, message=stop.message)
             return GitReviewPlan(review_id=review_id, terminal=True)
-        except GitHubAccessError as exc:
+        except SourceAccessError as exc:
             if context is not None:
                 await self._record_access_loss(context, exc)
             await self._end(review_id, CodeReviewState.FAILED, code=exc.code, message=exc.message)
             return GitReviewPlan(review_id=review_id, terminal=True)
-        except GitHubUnavailableError as exc:
+        except SourceUnavailableError as exc:
+            provider = context.provider if context is not None else GitProvider.GITHUB.value
+            label = _LABELS.get(provider, "The Git provider")
             await self._end(
                 review_id,
                 CodeReviewState.FAILED,
-                code="github_unavailable",
-                message=f"GitHub could not be reached; run the review again later. ({exc.message})",
+                code=f"{provider}_unavailable",
+                message=(
+                    f"{label} could not be reached; run the review again later. ({exc.message})"
+                ),
             )
             return GitReviewPlan(review_id=review_id, terminal=True)
         except IntakeRejectedError as exc:
@@ -375,17 +477,17 @@ class GitReviewActivities:
                 review_id, CodeReviewState.FAILED, code="capture_rejected", message=exc.message
             )
             return GitReviewPlan(review_id=review_id, terminal=True)
-        except GitHubError as exc:
+        except SourceError as exc:
             await self._end(review_id, CodeReviewState.FAILED, code=exc.code, message=exc.message)
             return GitReviewPlan(review_id=review_id, terminal=True)
 
     async def _resolve(self, context: _Context) -> dict[str, Any]:
-        github = self._github()
+        repo = context.repo
         if context.kind == CodeReviewKind.BRANCH.value:
             branch = context.ref or context.default_branch
             try:
-                head = await github.branch_head(context.access, branch)
-            except GitHubNotFoundError as exc:
+                head = await repo.branch_head(branch)
+            except SourceNotFoundError as exc:
                 raise ReviewStop(
                     CodeReviewState.SKIPPED,
                     "branch_not_found",
@@ -394,8 +496,8 @@ class GitReviewActivities:
             return {"head_sha": head, "head_ref": branch}
         number = context.pr_number or 0
         try:
-            pull = await github.pull_request(context.access, number)
-        except GitHubNotFoundError as exc:
+            pull = await repo.pull_request(number)
+        except SourceNotFoundError as exc:
             raise ReviewStop(
                 CodeReviewState.SKIPPED,
                 "pull_request_not_found",
@@ -418,7 +520,7 @@ class GitReviewActivities:
                 "This pull request comes from a fork. The project reviews forks only when a "
                 "project admin allows it, or when someone starts the review by hand.",
             )
-        merge_base = await github.merge_base(context.access, pull.base_sha, pull.head_sha)
+        merge_base = await repo.merge_base(pull.base_sha, pull.head_sha)
         return {
             "head_sha": pull.head_sha,
             "head_ref": pull.head_ref,
@@ -538,7 +640,7 @@ class GitReviewActivities:
                 .where(
                     Snapshot.project_id == context.project_id,
                     Snapshot.git_commit == sha,
-                    Snapshot.git_provider == GitProvider.GITHUB.value,
+                    Snapshot.git_provider == context.provider,
                     Snapshot.capture_status == CaptureStatus.FROZEN.value,
                 )
                 .order_by(Snapshot.frozen_at.desc())
@@ -550,7 +652,11 @@ class GitReviewActivities:
                 workspace_id=context.workspace_id,
                 project_id=context.project_id,
                 source_id=context.source_id,
-                mode=SourceMode.GITHUB.value,
+                mode=(
+                    SourceMode.GITHUB
+                    if context.provider == GitProvider.GITHUB.value
+                    else SourceMode.AZURE_DEVOPS
+                ).value,
                 state=IntakeState.VALIDATING.value,
                 created_by=context.requested_by,
                 expires_at=datetime.now(UTC)
@@ -559,7 +665,7 @@ class GitReviewActivities:
             session.add(intake)
             await session.flush()
             intake_id = intake.id
-        github = self._github()
+        repo = context.repo
         limits = limits_from(self._settings)
         work = Path(self._settings.work_root)
         await asyncio.to_thread(work.mkdir, parents=True, exist_ok=True)
@@ -567,31 +673,40 @@ class GitReviewActivities:
         archive = Path(name)
         try:
             with os.fdopen(handle, "wb") as sink:  # sequential writes of the download stream
-                size = await github.download_archive(
-                    context.access, sha, sink, max_bytes=limits.max_archive_bytes
-                )
+                size = await repo.download_archive(sha, sink, max_bytes=limits.max_archive_bytes)
             heartbeat("checking the capture")
 
-            def validate() -> Any:
+            def wrapped(paths: list[str]) -> bool:
+                with archive.open("rb") as source:
+                    return wrapped_in_root(source, paths)
+
+            def validate(strip_root: bool) -> Any:
                 with archive.open("rb") as source:
                     return process_zip(
                         source,
                         archive_bytes=size,
                         store=self._store,
                         limits=limits,
-                        git=GitArchiveOptions(),
+                        git=GitArchiveOptions(strip_root=strip_root),
                     )
 
             try:
-                outcome = await asyncio.to_thread(validate)
-                tree_sha = await github.commit_tree(context.access, sha)
-                entries, truncated = await github.tree(context.access, tree_sha)
+                tree: tuple[str, list[Any], bool] | None = None
+                strip_root = True
+                if repo.archive_root == "detect":  # the layout is decided against the tree
+                    tree_sha = await repo.commit_tree(sha)
+                    tree = (tree_sha, *(await repo.tree(tree_sha)))
+                    blobs = [e.path for e in tree[1] if e.kind == "blob"]
+                    strip_root = await asyncio.to_thread(wrapped, blobs)
+                outcome = await asyncio.to_thread(validate, strip_root)
+                if tree is None:
+                    tree_sha = await repo.commit_tree(sha)
+                    tree = (tree_sha, *(await repo.tree(tree_sha)))
+                tree_sha, entries, truncated = tree
 
                 async def fetch(blob_sha: str) -> bytes:
                     heartbeat("fetching files left out of the archive")
-                    return await github.blob(
-                        context.access, blob_sha, max_bytes=limits.max_text_file_bytes
-                    )
+                    return await repo.blob(blob_sha, max_bytes=limits.max_text_file_bytes)
 
                 outcome, report = await reconcile_with_tree(
                     outcome,
@@ -628,8 +743,8 @@ class GitReviewActivities:
                 git={
                     "commit": sha,
                     "ref": ref,
-                    "provider": GitProvider.GITHUB.value,
-                    "repository": context.access.full_name,
+                    "provider": context.provider,
+                    "repository": repo.full_name,
                     "tree": tree_sha,
                     "capture": report,
                 },
@@ -979,22 +1094,13 @@ class GitReviewActivities:
         if context is None:
             return GitReviewResult(review_id=review_id, state="MISSING")
         try:
-            github = self._github()
-            check = publication.check_run_payload(info, result, threshold, link)
-            if check_id is not None:
-                await github.update_check_run(context.access, check_id, check)
-            else:
-                check_id = await github.create_check_run(context.access, check)
-            if review.pr_number is not None:
-                comment_id = await github.upsert_comment(
-                    context.access,
-                    review.pr_number,
-                    publication.comment_body(info, result, link),
-                    previous_comment,
-                )
+            published = await context.repo.publish(
+                info, result, threshold, link, Published(check_id, previous_comment)
+            )
+            check_id, comment_id = published.status_id, published.summary_id
         except ReviewStop as stop:
             publish_state, error = PublishState.FAILED, stop.message
-        except GitHubError as exc:
+        except SourceError as exc:
             publish_state, error = PublishState.FAILED, exc.message
             logger.warning(
                 "publishing failed", extra={"review_id": str(review_id), "code": exc.code}
@@ -1069,6 +1175,7 @@ async def reconcile_due(
                     GitRepository.removed_at.is_(None),
                     GitInstallation.revoked_at.is_(None),
                     GitInstallation.suspended_at.is_(None),
+                    GitInstallation.attention.is_(None),
                     or_(
                         GitConnection.last_full_review_at.is_(None),
                         GitConnection.last_full_review_at

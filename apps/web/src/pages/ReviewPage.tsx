@@ -8,7 +8,7 @@ import { Commit, REVIEW_ACTIVE, ReviewTarget } from "../components/GitHub";
 import { Icon } from "../components/Icon";
 import { SeverityChip } from "../components/Severity";
 import { StatusBadge, StatusIcon } from "../components/Status";
-import { checkName, plural } from "../lib/labels";
+import { checkName, plural, providerLabel } from "../lib/labels";
 import { formatDate } from "../lib/format";
 
 interface Item {
@@ -133,7 +133,8 @@ function Changes({ review }: { review: CodeReview }) {
   );
 }
 
-/** One review of a GitHub branch or pull request: what is new, what changed, what was posted. */
+/** One review of a branch or pull request (GitHub or Azure DevOps): what is new, what changed,
+ * what was posted. */
 export function ReviewPage({ reviewId }: { reviewId: string }) {
   const [review, setReview] = useState<CodeReview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -195,7 +196,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
                 target="_blank"
                 rel="noreferrer"
               >
-                <Icon name="external" size={14} /> Open on GitHub
+                <Icon name="external" size={14} /> Open on {providerLabel(review.provider)}
               </a>
             ) : null}
             {active ? (
@@ -304,7 +305,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
               </section>
               <section className="card stack" aria-labelledby="posted-title">
                 <h2 id="posted-title" className="card-title">
-                  <Icon name="branch" size={16} /> On GitHub
+                  <Icon name="branch" size={16} /> On {providerLabel(review.provider)}
                 </h2>
                 <p className="row small" data-testid="review-publish">
                   <StatusIcon
@@ -317,10 +318,12 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
                     }
                   />
                   {review.publish_state === "published"
-                    ? "A check and a summary comment were posted."
+                    ? review.provider === "azure_devops"
+                      ? "A status and a summary comment were posted."
+                      : "A check and a summary comment were posted."
                     : review.publish_state === "failed"
-                      ? `Could not post to GitHub: ${review.publish_error ?? "unknown error"}`
-                      : "Nothing was posted: the project does not post results to GitHub."}
+                      ? `Could not post to ${providerLabel(review.provider)}: ${review.publish_error ?? "unknown error"}`
+                      : `Nothing was posted: the project does not post results to ${providerLabel(review.provider)}.`}
                 </p>
                 {review.head_scan_id ? (
                   <a className="small" href={`#/scans/${review.head_scan_id}`}>

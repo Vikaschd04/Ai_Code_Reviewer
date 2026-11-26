@@ -40,6 +40,7 @@ from crp_core.domain.states import (
     AiRunKind,
     AiRunState,
     AnchorKind,
+    AzureDevOpsAuth,
     CacheMode,
     CaptureStatus,
     ChangeAction,
@@ -1222,14 +1223,31 @@ _SHA = "'^([0-9a-f]{40}|[0-9a-f]{64})$'"
 
 
 class GitInstallation(TimestampMixin, Base):
-    """A Git provider app installation, linked to exactly one workspace after the installing user
-    proved access to it (GitHub user authorization); unlinked installations are never used."""
+    """A workspace's access to a Git provider.
+
+    GitHub: an app installation, linked after the installing user proved access to it (GitHub
+    user authorization); unlinked installations are never used. Azure DevOps (P13; ADR 0028): an
+    organisation or Server collection an admin connected with a token or a Microsoft Entra app;
+    the credential and the service-hook secret are stored encrypted (``SecretBox``), never plain.
+    ``attention`` holds the plain reason when Azure DevOps stopped accepting the credential.
+    """
 
     __tablename__ = "git_installations"
     __table_args__ = (
         UniqueConstraint("provider", "external_id"),
         UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "base_url"),
         CheckConstraint(enum_check("provider", GitProvider), name="provider_valid"),
+        CheckConstraint(
+            f"auth_kind IS NULL OR {enum_check('auth_kind', AzureDevOpsAuth)}",
+            name="auth_kind_valid",
+        ),
+        CheckConstraint(
+            "(provider = 'github' AND external_id IS NOT NULL) OR (provider = 'azure_devops' "
+            "AND base_url IS NOT NULL AND auth_kind IS NOT NULL "
+            "AND credential_ciphertext LIKE 'v1.%' AND hook_secret_ciphertext LIKE 'v1.%')",
+            name="provider_fields",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -1237,7 +1255,15 @@ class GitInstallation(TimestampMixin, Base):
         ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
     )
     provider: Mapped[str] = mapped_column(String(16), nullable=False)
-    external_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    external_id: Mapped[int | None] = mapped_column(BigInteger)  # GitHub installation id
+    # Azure DevOps (P13): organisation or collection URL, sign-in, API version, encrypted secrets.
+    base_url: Mapped[str | None] = mapped_column(String(500))
+    auth_kind: Mapped[str | None] = mapped_column(String(24))
+    credential_ciphertext: Mapped[str | None] = mapped_column(Text)
+    credential_hint: Mapped[str | None] = mapped_column(String(64))
+    api_version: Mapped[str | None] = mapped_column(String(8))
+    hook_secret_ciphertext: Mapped[str | None] = mapped_column(Text)
+    attention: Mapped[str | None] = mapped_column(Text)
     account_login: Mapped[str] = mapped_column(String(255), nullable=False)
     account_type: Mapped[str] = mapped_column(String(32), nullable=False)
     repository_selection: Mapped[str | None] = mapped_column(String(16))
@@ -1262,13 +1288,21 @@ class GitRepository(TimestampMixin, Base):
             ondelete="CASCADE",
         ),
         UniqueConstraint("installation_id", "external_id"),
+        UniqueConstraint("installation_id", "external_key"),
         UniqueConstraint("workspace_id", "id"),
+        CheckConstraint(
+            "external_id IS NOT NULL OR (external_key IS NOT NULL AND scope_key IS NOT NULL)",
+            name="external_identity",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     installation_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
-    external_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    external_id: Mapped[int | None] = mapped_column(BigInteger, index=True)  # GitHub
+    # Azure DevOps (P13): the repository's id and its project's id (both GUIDs).
+    external_key: Mapped[str | None] = mapped_column(String(64))
+    scope_key: Mapped[str | None] = mapped_column(String(64))
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     default_branch: Mapped[str] = mapped_column(String(255), nullable=False)
     private: Mapped[bool] = mapped_column(Boolean, nullable=False)
@@ -1332,6 +1366,9 @@ class GitConnection(TimestampMixin, Base):
     )
     reconcile_days: Mapped[int] = mapped_column(Integer, nullable=False, server_default="7")
     last_full_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Azure DevOps (P13): the service-hook subscriptions refactorX created for this repository,
+    # or why they need setting up by hand ({"state", "subscriptions", "reason"}).
+    hooks: Mapped[dict[str, object] | None] = mapped_column(JsonDocument)
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     updated_at: Mapped[datetime] = mapped_column(

@@ -31,7 +31,8 @@ from dataclasses import dataclass, field
 from crp_analysis import policy
 from crp_analysis.manifest import ManifestEntry, blob_key, manifest_digest
 from crp_analysis.paths import PathRejectedError, canonical_path
-from crp_analysis.sources.github import TreeEntry, git_blob_id
+from crp_analysis.sources.github import git_blob_id
+from crp_analysis.sources.provider import TreeEntry
 from crp_analysis.zip_intake import (
     LFS_POINTER_MAX_BYTES,
     LFS_POINTER_PREFIX,

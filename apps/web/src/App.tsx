@@ -56,7 +56,7 @@ const ROUTE_LABELS: Record<Route["name"], string> = {
   fix: "Fix",
   review: "Code review",
   workspace: "Fix workspace",
-  github: "GitHub",
+  github: "Repositories",
   operations: "System status",
   "not-found": "Not found",
 };
@@ -159,7 +159,7 @@ function Sidebar({
                   <NavLink
                     href="#/github"
                     icon="branch"
-                    label="GitHub"
+                    label="Repositories"
                     current={current === "github"}
                   />
                 </li>

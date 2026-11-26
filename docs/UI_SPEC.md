@@ -72,6 +72,39 @@ The sidebar no longer lists "Fix workbench" under *Coming soon*. Checked in ligh
 - **Fix page**: **Open pull request** when allowed, then "Pull request #N on GitHub"; otherwise the plain reason (not allowed by an admin, fork, checks not passed).
 - The "Coming soon" sidebar list is gone (nothing planned remains). Checked in light, dark and mobile (390 px, no horizontal page scroll) by `apps/web/e2e/p06-github.spec.ts` screenshots `p06-*.png`.
 
+## Implemented in P13 S1 (Azure DevOps)
+
+- **Administration → Repositories** (renamed from "GitHub"; shown when the server has a GitHub App
+  or can store credentials):
+  - the GitHub card;
+  - **Connect Azure DevOps**:
+    - organisation address, with a hint naming the allowed Server hosts;
+    - **Sign in with**: personal access token, or Microsoft Entra app (tenant, client id, client
+      secret);
+    - collapsed "What access refactorX needs";
+    - **Test and connect**: nothing is saved when the test fails.
+  - When one provider is not set up, a one-line note with collapsed setup steps.
+  - One card per organisation:
+    - Connected / **Needs attention** with the plain reason;
+    - **Refresh list**, **Replace sign-in** (tested first), **Remove** (with confirmation:
+      removes the service hooks);
+    - the repository table;
+    - collapsed connection details: address, "Token ending …" or "Entra app …", REST version.
+      Never the secret.
+- **Project → Settings**:
+  - **Connect a repository**: repositories grouped by GitHub and Azure DevOps.
+  - The repository card names the provider. For Azure DevOps it shows either "Azure DevOps tells
+    refactorX about pushes and pull requests", or a warning that changes are not yet reported.
+    Admins then get **Try again** and collapsed manual steps (events, address, user, and the
+    password only on **Show the password**).
+  - Settings say "Post a status and one summary comment on Azure DevOps" ("The status only
+    informs unless your branch policy requires it") and "Mark the status failed…". Fix pull
+    requests are not offered for Azure DevOps.
+- **Reviews and review page**: "Posted to Azure DevOps", **Open on Azure DevOps**, **On Azure
+  DevOps** ("A status and a summary comment were posted.").
+- Checked in light, dark and mobile (390 px, no horizontal page scroll) by
+  `apps/web/e2e/p13-azure-devops.spec.ts`, screenshots `p13-*.png`.
+
 ## Implemented in P08 (fix workspaces)
 
 - **Project → Fix workspaces tab:** what a workspace does in one sentence, **New workspace** (on the latest upload), and a list (title, "On shop.zip", files changed, last check, updated).

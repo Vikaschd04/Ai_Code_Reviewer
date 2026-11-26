@@ -1,9 +1,11 @@
-"""What refactorX posts back to a pull request or commit: one check and one summary comment (P06).
+"""What refactorX posts back to a pull request or commit: one check (GitHub) or status (Azure
+DevOps) and one summary comment or thread (P06; P13, ADR 0028).
 
 The text is plain language. Paths and titles come from the repository and the engines, so they are
 escaped before being put into Markdown. Only *new* findings are annotated, capped at GitHub's 50
 annotations per request. The check fails only when the project set a severity threshold and a new
-finding reaches it. Incomplete reviews are ``neutral``, never ``success``.
+finding reaches it. Incomplete reviews are ``neutral`` on GitHub and ``error`` on Azure DevOps,
+never success.
 """
 
 from __future__ import annotations
@@ -15,6 +17,8 @@ from crp_core.domain.states import CheckFailThreshold
 
 MARKER = "<!-- refactorx:review -->"
 CHECK_NAME = "refactorX"
+STATUS_GENRE = "refactorx"  # Azure DevOps pull request status context (genre/name)
+STATUS_NAME = "review"
 MAX_ANNOTATIONS = 50
 _ORDER = ("critical", "high", "medium", "low", "info")
 _RANK = {name: index for index, name in enumerate(_ORDER)}
@@ -175,3 +179,34 @@ def check_run_payload(
 
 def comment_body(info: dict[str, Any], result: dict[str, Any], link: str | None) -> str:
     return f"{MARKER}\n{summary_markdown(info, result, link)}"
+
+
+def status_payload(
+    info: dict[str, Any], result: dict[str, Any], threshold: str, link: str | None
+) -> dict[str, Any]:
+    """An Azure DevOps commit or pull request status (P13; ADR 0028).
+
+    Azure DevOps has no "neutral": a finished review with no new problem at or above the
+    project's threshold is ``succeeded`` (the description still counts new problems), one that
+    meets it is ``failed``, and an incomplete review is ``error``, never ``succeeded``. Whether a
+    status blocks merging is the customer's branch policy, not refactorX's.
+    """
+    verdict = conclusion(result, threshold)
+    complete = result.get("state") == "SUCCEEDED"
+    if verdict == "failure":
+        state = "failed"
+    elif not complete:
+        state = "error"
+    else:
+        state = "succeeded"
+    description = _headline(result, _subject(info))
+    if result.get("state") == "PARTIAL":
+        description += " (not every check finished)"
+    payload: dict[str, Any] = {
+        "state": state,
+        "description": description[:250],
+        "context": {"genre": STATUS_GENRE, "name": STATUS_NAME},
+    }
+    if link:
+        payload["targetUrl"] = link
+    return payload
