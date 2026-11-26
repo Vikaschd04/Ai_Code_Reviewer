@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extensioninfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <extension name="shopocc">
+    <requires-extension name="shopcore"/>
+    <webmodule webroot="/shopocc"/>
+  </extension>
+</extensioninfo>

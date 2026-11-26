@@ -105,6 +105,7 @@ def summary_markdown(info: dict[str, Any], result: dict[str, Any], link: str | N
             + "; ".join(f"{md(title)} ({count})" for title, count in affected)
             + ".",
         ]
+    lines += _sap_lines(result.get("sap_changes"))
     incomplete = result.get("incomplete") or []
     if incomplete:
         lines += ["", "Not every check finished: " + ", ".join(md(x) for x in incomplete) + "."]
@@ -112,6 +113,29 @@ def summary_markdown(info: dict[str, Any], result: dict[str, Any], link: str | N
         lines += ["", f"[Open the review in refactorX]({link})"]
     lines += ["", "_Source-level review: nothing was built, run or deployed._"]
     return "\n".join(lines)
+
+
+def _sap_lines(sap: object) -> list[str]:
+    """SAP Commerce changes (P13 S2): counts per area and the first changes, removals first."""
+    if not isinstance(sap, dict) or not sap.get("count"):
+        return []
+    areas = []
+    by_area = dict(sap.get("by_area") or {})
+    # Stored JSON does not keep key order: areas with removals first, then changes, then name.
+    ordered = sorted(
+        by_area.items(),
+        key=lambda kv: (-int(kv[1].get("removed", 0)), -int(kv[1].get("changed", 0)), kv[0]),
+    )
+    for area, counts in ordered:
+        parts = [f"{counts[k]} {k}" for k in ("removed", "changed", "added") if counts.get(k)]
+        areas.append(f"{md(area)}: {', '.join(parts)}")
+    count = int(sap["count"])
+    lines = ["", f"SAP Commerce changes ({count}): " + "; ".join(areas) + "."]
+    top = [str(label) for label in sap.get("top") or []]
+    lines += [f"- {md(label)}" for label in top]
+    if count > len(top):
+        lines.append(f"- … and {count - len(top)} more in refactorX")
+    return lines
 
 
 def checkpoints_of(items: list[dict[str, Any]]) -> list[tuple[str, int]]:

@@ -657,8 +657,18 @@ class FakeAzureDevOps:
             repo = self.repo_by_name(str(data["repo"]))
             files: dict[str, FileSpec | None] = {
                 path: (None if content is None else str(content))
-                for path, content in dict(data["files"]).items()
+                for path, content in dict(data.get("files") or {}).items()
             }
+            # "replace": {path: [old, new]} edits the file as it is on the branch (or main).
+            start = repo.git.branches.get(str(data["branch"])) or repo.git.branches.get(
+                repo.git.default_branch
+            )
+            for path, (old, new) in dict(data.get("replace") or {}).items():
+                node = repo.git.commits[start].files.get(path) if start else None
+                text = (node.data or b"").decode() if node is not None else ""
+                if str(old) not in text:
+                    return 409, {}, {"message": f"{LABEL} {path} does not contain the text"}
+                files[path] = text.replace(str(old), str(new))
             base = data.get("base")
             kwargs: dict[str, Any] = {"message": str(data.get("message") or "change")}
             if base:

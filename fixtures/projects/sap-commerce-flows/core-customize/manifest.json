@@ -1,0 +1,6 @@
+{
+  "commerceSuiteVersion": "2211.30",
+  "useCloudExtensionPack": false,
+  "extensions": ["shopcore", "shopocc"],
+  "aspects": [{ "name": "api", "properties": [] }]
+}

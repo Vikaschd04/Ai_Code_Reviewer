@@ -61,6 +61,103 @@ function FindingList({ list, label }: { list: Item[]; label: string }) {
   );
 }
 
+interface SapChange {
+  kind: string;
+  area: string;
+  key: string;
+  change: "added" | "changed" | "removed";
+  label: string;
+  path: string;
+  line: number | null;
+}
+
+interface SapSummary {
+  count: number;
+  by_area: Record<string, { added: number; changed: number; removed: number }>;
+  items: SapChange[];
+  truncated: boolean;
+}
+
+const SAP_BADGE: Record<SapChange["change"], { tone: string; text: string }> = {
+  removed: { tone: "badge-bad", text: "Removed" },
+  changed: { tone: "badge-warn", text: "Changed" },
+  added: { tone: "badge-neutral", text: "Added" },
+};
+const SAP_SHOWN = 8;
+
+function SapChangeList({ list }: { list: SapChange[] }) {
+  return (
+    <ul className="plain-list stack stack-sm">
+      {list.map((item) => (
+        <li key={`${item.kind}:${item.key}`} className="stack stack-xs" data-testid="sap-change">
+          <span className="row">
+            <span className={`badge ${SAP_BADGE[item.change].tone}`}>
+              {SAP_BADGE[item.change].text}
+            </span>
+            <span className="small wrap-anywhere">{item.label}</span>
+          </span>
+          <FileLocation path={item.path} line={item.line} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** SAP Commerce changes (P13 S2): what the change does to processes, types, APIs, jobs,
+ * integrations, search and configuration; removals first. */
+function SapChanges({ sap }: { sap: SapSummary }) {
+  // Stored JSON does not keep key order: areas with removals first, then changes, then name.
+  const ordered = Object.entries(sap.by_area).sort(
+    ([a, x], [b, y]) => y.removed - x.removed || y.changed - x.changed || a.localeCompare(b),
+  );
+  const areas = ordered.map(([area, counts]) => {
+    const parts = (["removed", "changed", "added"] as const)
+      .filter((k) => counts[k] > 0)
+      .map((k) => `${String(counts[k])} ${k}`);
+    return `${area}: ${parts.join(", ")}`;
+  });
+  const shown = sap.items.slice(0, SAP_SHOWN);
+  const rest = sap.items.slice(SAP_SHOWN);
+  return (
+    <section className="card stack" aria-labelledby="sap-title" data-testid="review-sap">
+      <h2 id="sap-title" className="card-title">
+        <Icon name="layers" size={16} />{" "}
+        {sap.count === 0 ? "No SAP Commerce changes" : plural(sap.count, "SAP Commerce change")}
+      </h2>
+      {sap.count === 0 ? (
+        <p className="small secondary">
+          No business process, type, API, job, integration, search or configuration change was
+          found.
+        </p>
+      ) : (
+        <>
+          <p className="small secondary">{areas.join(" · ")}</p>
+          <SapChangeList list={shown} />
+          {rest.length > 0 ? (
+            <Disclosure summary={`${String(rest.length)} more`}>
+              <SapChangeList list={rest} />
+            </Disclosure>
+          ) : null}
+          {sap.truncated ? <p className="small muted">Only the first changes are listed.</p> : null}
+        </>
+      )}
+      <Disclosure summary="What this covers">
+        <p className="small secondary">
+          The SAP model of the merge base and of this change are compared: business processes, item
+          types and attributes, Spring beans and aliases, OCC and storefront endpoints with their
+          DTO fields, jobs and schedules, integration objects, Solr and configuration keys (never
+          their values). CMS, promotions and the composable storefront are not compared yet.
+        </p>
+      </Disclosure>
+    </section>
+  );
+}
+
+function sapOf(review: CodeReview): SapSummary | null {
+  const sap = review.changes?.sap;
+  return sap && typeof sap === "object" ? (sap as SapSummary) : null;
+}
+
 function Changes({ review }: { review: CodeReview }) {
   const changes = review.changes;
   if (!changes) {
@@ -87,8 +184,10 @@ function Changes({ review }: { review: CodeReview }) {
       </p>
       {configuration.length > 0 ? (
         <Alert tone="info">
-          Configuration changed ({configuration.join(", ")}). Checks that read project settings and
-          dependencies looked at every file, not only the changed ones.
+          <span className="wrap-anywhere">
+            Configuration changed ({configuration.join(", ")}). Checks that read project settings
+            and dependencies looked at every file, not only the changed ones.
+          </span>
         </Alert>
       ) : null}
       <Disclosure summary="Changed files">
@@ -97,7 +196,7 @@ function Changes({ review }: { review: CodeReview }) {
             paths(changes, g.key).length > 0 ? (
               <div key={g.key} className="stack stack-xs">
                 <strong className="small">{g.label}</strong>
-                <ul className="plain-list mono small">
+                <ul className="plain-list mono small wrap-anywhere">
                   {paths(changes, g.key).map((path) => (
                     <li key={path}>{path}</li>
                   ))}
@@ -108,7 +207,7 @@ function Changes({ review }: { review: CodeReview }) {
           {renamed.length > 0 ? (
             <div className="stack stack-xs">
               <strong className="small">Renamed</strong>
-              <ul className="plain-list mono small">
+              <ul className="plain-list mono small wrap-anywhere">
                 {renamed.map((pair) => (
                   <li key={pair.to}>
                     {pair.from} → {pair.to}
@@ -120,7 +219,7 @@ function Changes({ review }: { review: CodeReview }) {
           {impacted.length > 0 ? (
             <div className="stack stack-xs">
               <strong className="small">Unchanged files that depend on the changes</strong>
-              <ul className="plain-list mono small">
+              <ul className="plain-list mono small wrap-anywhere">
                 {impacted.map((path) => (
                   <li key={path}>{path}</li>
                 ))}
@@ -287,6 +386,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
                   </p>
                 ) : null}
               </section>
+              {sapOf(review) ? <SapChanges sap={sapOf(review) as SapSummary} /> : null}
               {fixed.length > 0 ? (
                 <section className="card stack" aria-labelledby="fixed-title">
                   <h2 id="fixed-title" className="card-title">

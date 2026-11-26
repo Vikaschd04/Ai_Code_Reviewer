@@ -37,9 +37,21 @@ one `PackReport` per detected platform (`GraphSummary.frameworks`): version, ver
 states with reasons, relation and component counts, rule IDs and notes. Supported versions,
 mappings and rule IDs: docs/validation/P04_REPORT.md.
 
-- SAP Commerce `crp-pack-sap-commerce-v1`: extensions, `localextensions.xml`, Spring XML and
-  `@Resource`/`@Qualifier` injection, items.xml types/relations/enums, interceptor mappings,
-  ImpEx headers and `ServicelayerJob` `springId`; 8 Opengrep rules and the extension-cycle check.
+- SAP Commerce `crp-pack-sap-commerce-v2` (v1 in P04; the SAP model since P13 S2a, ADR 0029):
+  - P04: extensions, `localextensions.xml`, Spring XML and `@Resource`/`@Qualifier` injection,
+    items.xml types/relations/enums, interceptor mappings and ImpEx headers.
+  - S2a: the SAP model:
+    - business processes (steps, action beans, transitions, starts);
+    - jobs, cron jobs and triggers;
+    - integration objects, items, attributes, outbound channels and sync streams;
+    - Solr indexed types and properties with value providers;
+    - OCC and storefront request mappings with handlers and returned DTOs, and `*-beans.xml`
+      fields;
+    - events, listeners and publishers;
+    - configuration keys (never values) and their reads.
+  - The model is stored with the graph build. Reviews compare head and base (the change model).
+  - 8 Opengrep rules and the extension-cycle check.
+  - CMS, promotions and the composable storefront come in S2b.
 - Salesforce `crp-pack-salesforce-v1`: package directories, Apex classes/triggers, static SOQL
   objects, LWC to Apex/schema, objects/fields/lookups/sharing model, Flows, permission sets,
   custom metadata; 11 PMD Apex rules (`crp-pmd-apex-v1`) and the retired-API-version check.

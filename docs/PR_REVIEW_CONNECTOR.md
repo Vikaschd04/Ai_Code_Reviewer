@@ -1,6 +1,6 @@
 # SAP Commerce pull request review connector (P13) — analysis, architecture and roadmap
 
-Status: **accepted** by the owner on 26 November 2026 (decisions in §8). S0 decisions recorded (evaluation set waits for the pilot); S1 Azure DevOps connector built and tested against a fake ([AZURE_DEVOPS.md](AZURE_DEVOPS.md)), live check pending. Date:
+Status: **accepted** by the owner on 26 November 2026 (decisions in §8). S0 decisions recorded (evaluation set waits for the pilot); S1 Azure DevOps connector built and tested against a fake ([AZURE_DEVOPS.md](AZURE_DEVOPS.md)), live check pending. S2a SAP model and change model built ([ADR 0029](adr/0029_SAP_COMMERCE_MODEL_AND_CHANGE_MODEL.md)); S2b (CMS, promotions, storefront) next. Date:
 26 November 2026. Owner request (26 November 2026):
 
 > "Upgrade this application for a business requirement, where a project built on SAP Hybris … make

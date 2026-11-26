@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<items xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <enumtypes>
+    <enumtype code="LoyaltyTier" autocreate="true" generate="true">
+      <value code="SILVER"/>
+      <value code="GOLD"/>
+    </enumtype>
+  </enumtypes>
+  <relations>
+    <relation code="Customer2LoyaltyAccount" localized="false">
+      <sourceElement type="Customer" qualifier="customer" cardinality="one"/>
+      <targetElement type="LoyaltyAccount" qualifier="loyaltyAccounts" cardinality="many"/>
+    </relation>
+  </relations>
+  <itemtypes>
+    <itemtype code="Order" autocreate="false" generate="false">
+      <attributes>
+        <attribute qualifier="deliveryInstructions" type="java.lang.String">
+          <persistence type="property"/>
+        </attribute>
+        <attribute qualifier="erpOrderId" type="java.lang.String">
+          <persistence type="property"/>
+          <modifiers unique="true"/>
+        </attribute>
+      </attributes>
+    </itemtype>
+    <itemtype code="LoyaltyAccount" autocreate="true" generate="true">
+      <deployment table="LoyaltyAccounts" typecode="25001"/>
+      <attributes>
+        <attribute qualifier="points" type="java.lang.Integer">
+          <persistence type="property"/>
+        </attribute>
+      </attributes>
+    </itemtype>
+  </itemtypes>
+</items>

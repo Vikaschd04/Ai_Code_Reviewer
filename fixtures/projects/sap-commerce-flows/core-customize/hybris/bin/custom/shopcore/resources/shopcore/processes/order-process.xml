@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<process xmlns="http://www.hybris.de/xsd/processdefinition" start="checkFraud" name="order-process"
+         processClass="de.hybris.platform.orderprocessing.model.OrderProcessModel">
+  <action id="checkFraud" bean="checkFraudAction">
+    <transition name="OK" to="sendOrderToErp"/>
+    <transition name="NOK" to="failed"/>
+  </action>
+  <action id="sendOrderToErp" bean="sendOrderToErpAction">
+    <transition name="OK" to="waitForErp"/>
+    <transition name="NOK" to="failed"/>
+  </action>
+  <wait id="waitForErp" then="success">
+    <event>ErpOrderConfirmed</event>
+  </wait>
+  <end id="failed" state="ERROR">Order failed.</end>
+  <end id="success" state="SUCCEEDED">Order sent to ERP.</end>
+</process>

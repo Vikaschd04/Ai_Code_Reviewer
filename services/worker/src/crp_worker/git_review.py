@@ -43,6 +43,7 @@ with workflow.unsafe.imports_passed_through():
     from sqlalchemy.dialects.postgresql import insert
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+    from crp_analysis.frameworks.sap_model import change_summary
     from crp_analysis.inventory import build_inventory
     from crp_analysis.sources.azure_devops import (
         AzureDevOpsClient,
@@ -153,8 +154,24 @@ _RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 _NEW_ITEMS = 50
 _FIXED_ITEMS = 20
 _RENAME_TEXT_FILES = 200
+_SAP_TOP = 10
 
 CancelReview = Callable[[UUID], Awaitable[None]]
+
+
+def _with_sap(changes: dict[str, Any], sap: dict[str, Any] | None) -> dict[str, Any]:
+    return {**changes, "sap": sap} if sap is not None else changes
+
+
+def _sap_brief(sap: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The few lines a summary comment shows; None when there is no SAP model to compare."""
+    if sap is None:
+        return None
+    return {
+        "count": sap["count"],
+        "by_area": sap["by_area"],
+        "top": [item["label"] for item in sap["items"][:_SAP_TOP]],
+    }
 
 
 class ReviewStop(Exception):  # control flow: the review ends with this outcome
@@ -1008,6 +1025,14 @@ class GitReviewActivities:
             fixed, not_rechecked = await comparison.classify_absent(
                 session, diff.absent, head, base, renames
             )
+            sap = None
+            if review.base_snapshot_id is not None:
+                sap = change_summary(
+                    await comparison.sap_model(
+                        session, review.base_scan_id, review.base_snapshot_id
+                    ),
+                    await comparison.sap_model(session, head.id, review.head_snapshot_id),
+                )
         partial = head_state is ScanState.PARTIAL or (
             review.base_scan_id is not None and not base_ok
         )
@@ -1037,7 +1062,9 @@ class GitReviewActivities:
             "incomplete": incomplete,
             "base_missing": review.base_scan_id is not None and not base_ok,
             "cache": cache,
-            "changes": changes.as_dict(impacted) if changes is not None else None,
+            "changes": _with_sap(changes.as_dict(impacted), sap) if changes is not None else None,
+            # P13 S2: what the change does to the SAP model (full list in ``changes.sap``).
+            "sap_changes": _sap_brief(sap),
         }
 
     # -- publish --------------------------------------------------------------------------------

@@ -11,6 +11,13 @@ const ADO = env("CRP_E2E_ADO_URL");
 const ORGANISATION = env("CRP_E2E_ADO_ORG_URL");
 const TOKEN = env("CRP_E2E_ADO_PAT");
 const REPO = "Commerce/storefront";
+const ITEMS = "core-customize/hybris/bin/custom/shopcore/resources/shopcore-items.xml";
+const DELIVERY_INSTRUCTIONS = [
+  '        <attribute qualifier="deliveryInstructions" type="java.lang.String">',
+  '          <persistence type="property"/>',
+  "        </attribute>",
+  "",
+].join("\n");
 const ORDERS_MORE = [
   "package shop;",
   "",
@@ -45,7 +52,16 @@ async function noOverflow(page: Page) {
   const overflow = await page.evaluate(
     "document.documentElement.scrollWidth - document.documentElement.clientWidth",
   );
-  expect(overflow).toBe(0);
+  // On failure, name the widest elements that stick out (design review aid).
+  const offenders =
+    overflow === 0
+      ? []
+      : await page.evaluate(`[...document.querySelectorAll("body *")]
+          .filter((el) => !el.closest(".sidebar"))
+          .filter((el) => el.getBoundingClientRect().left + el.scrollWidth > document.documentElement.clientWidth + 1)
+          .slice(-5)
+          .map((el) => el.tagName + "." + el.className + " " + (el.textContent || "").slice(0, 40))`);
+  expect(overflow, JSON.stringify(offenders)).toBe(0);
 }
 
 async function section(page: Page, name: string) {
@@ -116,6 +132,8 @@ test("Azure DevOps: connect with a token, review a pull request, report on it", 
     repo: REPO,
     branch: "feature/bulk",
     files: { "src/main/java/shop/Orders.java": ORDERS_MORE },
+    // P13 S2: the same change removes an item attribute, a change to the SAP model.
+    replace: { [ITEMS]: [DELIVERY_INSTRUCTIONS, ""] },
     message: "bulk orders",
   });
   await control(request, "pull", { repo: REPO, number: 12, branch: "feature/bulk", title: "Bulk" });
@@ -135,6 +153,12 @@ test("Azure DevOps: connect with a token, review a pull request, report on it", 
     "A status and a summary comment were posted.",
   );
   await expect(page.getByRole("link", { name: "Open on Azure DevOps" })).toBeVisible();
+  const sap = page.getByTestId("review-sap");
+  await expect(sap).toContainText("1 SAP Commerce change");
+  await expect(sap.getByTestId("sap-change")).toHaveText([
+    /Removed\s*Item attribute Order\.deliveryInstructions removed/,
+  ]);
+  await expect(sap).toContainText("shopcore-items.xml:18");
   await page.screenshot({ path: "test-results/screens/p13-review.png", fullPage: true });
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await page.screenshot({ path: "test-results/screens/p13-review-dark.png", fullPage: true });
@@ -149,4 +173,7 @@ test("Azure DevOps: connect with a token, review a pull request, report on it", 
   expect(status?.iterationId).toBe(1);
   expect(state.threads).toHaveLength(1);
   expect(state.threads[0]?.comments[0]?.content).toContain("2 new problems");
+  expect(state.threads[0]?.comments[0]?.content).toContain(
+    "SAP Commerce changes (1): Type system: 1 removed.",
+  );
 });

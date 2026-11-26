@@ -7,7 +7,8 @@ double in ``crp_devtools.testing.fake_azure_devops``. Covered:
 - a pull request reviewed against its merge base;
 - the status posted on the reviewed update and the summary thread edited in place;
 - an archive wrapped in a folder;
-- a revoked credential that stops later reviews until an admin replaces it.
+- a revoked credential that stops later reviews until an admin replaces it;
+- the SAP Commerce change model (P13 S2) on a pull request, in the review and its summary.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import secrets
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -29,6 +31,7 @@ from crp_core.config import Settings
 from crp_devtools.testing.fake_azure_devops import AdoRepo, FakeAzureDevOps
 
 pytestmark = pytest.mark.integration
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 StackFactory = Callable[..., contextlib.AbstractAsyncContextManager[Any]]
 TERMINAL = {"SUCCEEDED", "PARTIAL", "FAILED", "SUPERSEDED", "SKIPPED", "CANCELED"}
@@ -208,3 +211,86 @@ async def test_a_wrapped_archive_and_a_revoked_credential(
         assert (
             again["state"] == "SUCCEEDED" and again["head_sha"] == world.repo.git.branches["main"]
         )
+
+
+SAP_FIXTURE = REPO_ROOT / "fixtures" / "projects" / "sap-commerce-flows"
+SAP_ITEMS = "core-customize/hybris/bin/custom/shopcore/resources/shopcore-items.xml"
+SAP_PROCESS = (
+    "core-customize/hybris/bin/custom/shopcore/resources/shopcore/processes/order-process.xml"
+)
+
+
+@pytest.fixture
+def sap_world(settings: Settings) -> Iterator[World]:
+    fake = FakeAzureDevOps().start()
+    repo = fake.add_repo(fake.add_project("Commerce"), "shop")
+    files: dict[str, Any] = {
+        p.relative_to(SAP_FIXTURE).as_posix(): p.read_text()
+        for p in sorted(SAP_FIXTURE.rglob("*"))
+        if p.is_file()
+    }
+    main = fake.commit(repo, "main", files, message="initial")
+    configured = settings.model_copy(
+        update={
+            "secrets_key": SecretStr("s" * 48),
+            "azure_devops_server_hosts": ("127.0.0.1",),
+            "azure_devops_authority_url": fake.authority_url,
+        }
+    )
+    try:
+        yield World(fake, repo, configured, main)
+    finally:
+        fake.stop()
+
+
+async def test_a_pull_request_reports_its_sap_commerce_changes(
+    sap_world: World, stack_factory: StackFactory
+) -> None:
+    world = sap_world
+    async with stack_factory(world.settings) as stack:
+        project, installation, first = await connect(stack, world)
+        assert first["state"] == "SUCCEEDED", first
+        assert first["result"]["sap_changes"] is None  # nothing to compare the first review with
+        connection = await stack.ok("GET", f"/v1/projects/{project}/git-connection")
+        await stack.ok(
+            "PATCH",
+            f"/v1/projects/{project}/git-connection",
+            json={"version": connection["version"], "publish_checks": True},
+        )
+        files = world.repo.git.commits[world.main].files
+        items = files[SAP_ITEMS].data.decode()  # type: ignore[union-attr]
+        process = files[SAP_PROCESS].data.decode()  # type: ignore[union-attr]
+        removed = (
+            '        <attribute qualifier="deliveryInstructions" type="java.lang.String">\n'
+            '          <persistence type="property"/>\n        </attribute>\n'
+        )
+        assert removed in items
+        world.fake.commit(
+            world.repo,
+            "feature/erp",
+            {
+                SAP_ITEMS: items.replace(removed, ""),
+                SAP_PROCESS: process.replace(
+                    '<transition name="OK" to="sendOrderToErp"/>',
+                    '<transition name="OK" to="waitForErp"/>',
+                ),
+            },
+        )
+        world.fake.push_pull(world.repo, 21, "feature/erp", "Skip the ERP send")
+        accepted = await event(stack, world, installation, "git.pullrequest.created", 21)
+        review = await wait_review(stack, accepted.json()["reviews"][0])
+        assert review["state"] in {"SUCCEEDED", "PARTIAL"}, review
+        sap = review["changes"]["sap"]
+        assert [item["label"] for item in sap["items"]] == [
+            "Item attribute Order.deliveryInstructions removed",
+            "Process transition order-process:checkFraud:OK now goes to waitForErp",
+        ]
+        assert sap["items"][0]["path"] == SAP_ITEMS and sap["items"][0]["line"] == 18
+        assert review["result"]["sap_changes"]["count"] == 2
+        assert review["publish_state"] == "published"
+        summary = next(iter(world.repo.threads.values()))["comments"][0]["content"]
+        assert (
+            "SAP Commerce changes (2): Type system: 1 removed; Business processes: 1 changed."
+            in summary
+        )
+        assert "- Item attribute Order.deliveryInstructions removed" in summary

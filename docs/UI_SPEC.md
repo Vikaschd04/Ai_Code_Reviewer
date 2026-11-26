@@ -105,6 +105,25 @@ The sidebar no longer lists "Fix workbench" under *Coming soon*. Checked in ligh
 - Checked in light, dark and mobile (390 px, no horizontal page scroll) by
   `apps/web/e2e/p13-azure-devops.spec.ts`, screenshots `p13-*.png`.
 
+## Implemented in P13 S2a (SAP Commerce changes)
+
+- **Review page, SAP Commerce projects:** a card **N SAP Commerce changes** under the new
+  problems.
+  - A line of counts per area (Type system, Business processes, APIs, Jobs, Integrations, Search,
+    Configuration, Spring wiring, Events), areas with removals first.
+  - The first eight changes, each with a **Removed** / **Changed** / **Added** badge, a
+    plain-language label (for example "Item attribute Order.deliveryInstructions removed") and
+    its file location. The rest under **N more**.
+  - A collapsed "What this covers".
+  - "No SAP Commerce changes" when the models match.
+  - The card is absent for non-SAP uploads and for first reviews.
+- **What changed:** paths in the changed-files lists and the configuration note now wrap, so
+  long SAP paths never widen the page at 390 px.
+- **Architecture → relations:** plain names for the SAP model's components and relations (for
+  example "continues to", "starts process", "value from").
+- Checked in light, dark and mobile by `apps/web/e2e/p13-azure-devops.spec.ts` (`p13-review*.png`).
+  Its overflow check now names the elements that stick out.
+
 ## Implemented in P08 (fix workspaces)
 
 - **Project → Fix workspaces tab:** what a workspace does in one sentence, **New workspace** (on the latest upload), and a list (title, "On shop.zip", files changed, last check, updated).

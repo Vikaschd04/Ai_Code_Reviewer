@@ -43,8 +43,8 @@ from crp_devtools.testing.fake_ai import FREE_MODEL as FAKE_AI_FREE_MODEL
 from crp_devtools.testing.fake_ai import MODEL as FAKE_AI_MODEL
 from crp_devtools.testing.fake_ai import FakeAiProvider
 from crp_devtools.testing.fake_azure_devops import FakeAzureDevOps
-from crp_devtools.testing.fake_github import FakeGitHub, generate_app_key
-from crp_devtools.testing.fixture_projects import prepare_fixture, zip_directory
+from crp_devtools.testing.fake_github import FakeGitHub, FileSpec, generate_app_key
+from crp_devtools.testing.fixture_projects import fixtures_root, prepare_fixture, zip_directory
 
 WEB_PACKAGE = "@crp/web"
 
@@ -261,14 +261,19 @@ def _e2e_github(work: Path, web_url: str, api_url: str) -> tuple[FakeGitHub, dic
 
 
 def _e2e_azure_devops() -> tuple[FakeAzureDevOps, dict[str, str]]:
-    """Labelled fake Azure DevOps (organisation contoso, Commerce/storefront) and its settings.
+    """Labelled fake Azure DevOps (organisation contoso, Commerce/storefront with the synthetic
+    SAP Commerce flows fixture plus the shop sources) and its settings.
 
     Service hooks reach the API through the web origin's /v1 proxy, as the hook address falls
     back to the first allowed web origin.
     """
     fake = FakeAzureDevOps(organisation="contoso")
     repo = fake.add_repo(fake.add_project("Commerce"), "storefront")
-    fake.commit(repo, "main", dict(_E2E_SHOP), message="initial")
+    sap = fixtures_root() / "projects" / "sap-commerce-flows"  # SAP model changes (P13 S2)
+    files: dict[str, FileSpec | None] = {
+        p.relative_to(sap).as_posix(): p.read_text() for p in sorted(sap.rglob("*")) if p.is_file()
+    }
+    fake.commit(repo, "main", {**files, **_E2E_SHOP}, message="initial")
     fake.start()
     env = {
         "CRP_AZURE_DEVOPS_SERVER_HOSTS": LOOPBACK,

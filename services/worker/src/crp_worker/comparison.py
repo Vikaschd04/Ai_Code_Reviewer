@@ -12,6 +12,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from crp_analysis.frameworks.sap_model import SapModel
 from crp_analysis.lifecycle import (
     Prior,
     RunView,
@@ -251,3 +252,31 @@ async def classify_absent(
         if verdict.state is RecheckState.VERIFIED_ABSENT:
             fixed.append(finding)
     return fixed, len(absent) - len(fixed)
+
+
+async def sap_model(
+    session: AsyncSession, scan_id: UUID | None, snapshot_id: UUID | None
+) -> SapModel | None:
+    """The SAP model (P13 S2) stored with the scan's graph build, else the snapshot's current
+    build; None when the upload is not SAP Commerce or the graph step did not finish."""
+    if snapshot_id is None:
+        return None
+    rows = list(
+        (
+            await session.execute(
+                select(GraphBuild.diagnostics, GraphBuild.scan_id)
+                .where(GraphBuild.snapshot_id == snapshot_id)
+                .where(
+                    (GraphBuild.scan_id == scan_id) | GraphBuild.is_current.is_(True)
+                    if scan_id is not None
+                    else GraphBuild.is_current.is_(True)
+                )
+            )
+        ).all()
+    )
+    rows.sort(key=lambda row: row[1] != scan_id)  # the scan's own build first
+    for diagnostics, _ in rows:
+        data = diagnostics.get("sap_model") if isinstance(diagnostics, dict) else None
+        if isinstance(data, dict):
+            return SapModel.from_json(data)
+    return None

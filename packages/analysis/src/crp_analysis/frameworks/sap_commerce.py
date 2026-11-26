@@ -1,5 +1,10 @@
 """SAP Commerce (Hybris) pack: detection, extension modules and configuration-driven relations.
 
+v2 (P13 S2) adds the SAP model (``sap_model``): business processes, jobs and triggers,
+integration objects and outbound sync, Solr, OCC and storefront endpoints with DTO fields, events
+and listeners, and configuration keys. Their relations join the graph, and the model is stored
+with the graph build (``diagnostics.sap_model``) so a review can compare head and base.
+
 Read as data from the upload, never executed: ``extensioninfo.xml`` and ``localextensions.xml``
 (extensions and their dependencies), Spring XML (beans, classes, injected references, parents,
 aliases, interceptor mappings), ``*-items.xml`` (item types, inheritance, relations, enums),
@@ -16,7 +21,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 
-from crp_analysis.frameworks import xmlsafe
+from crp_analysis.frameworks import sap_model, xmlsafe
 from crp_analysis.frameworks.base import (
     Capability,
     CapabilityState,
@@ -32,7 +37,7 @@ from crp_analysis.graph.resolve import GraphData
 
 ID = "sap-commerce"
 NAME = "SAP Commerce"
-ADAPTER = "crp-pack-sap-commerce-v1"
+ADAPTER = "crp-pack-sap-commerce-v2"  # v2: SAP model (P13 S2)
 SUPPORTED_FAMILIES = ("2105", "2205", "2211")
 SUPPORTED_TEXT = (
     "SAP Commerce Cloud 2105, 2205 and 2211 (source-level mapping and rules; version declared "
@@ -78,8 +83,9 @@ def detected(paths: set[str]) -> bool:
 
 
 def wants(path: str, sap: bool) -> bool:
-    """Files the pack reads: metadata always; Java only in detected SAP uploads."""
-    return is_sap_file(path) or (sap and path.endswith(".java"))
+    """Files the pack reads: metadata always; Java, process definitions, data beans and
+    configuration only in detected SAP uploads."""
+    return is_sap_file(path) or (sap and (path.endswith(".java") or sap_model.is_model_file(path)))
 
 
 # -- detection ------------------------------------------------------------------------------------
@@ -506,9 +512,8 @@ class _SapMapper:
             )
 
     def impex(self, path: str) -> None:
+        """Header types (rows are read by the SAP model: jobs, integrations, Solr)."""
         source = self.m.file(path)
-        header: list[str] | None = None
-        header_type = ""
         for number, raw in enumerate(self.lines.get(path, []), 1):
             stripped = raw.strip()
             if not stripped or stripped.startswith(("#", "$", '"#')):
@@ -516,7 +521,6 @@ class _SapMapper:
             match = _IMPEX_HEADER.match(stripped)
             if match:
                 header_type = match.group(2)
-                header = [c.split("[", 1)[0].strip() for c in (match.group(3) or "").split(";")]
                 target, classification, reason = self.type_target(header_type)
                 self.m.edge(
                     source,
@@ -529,28 +533,6 @@ class _SapMapper:
                     line=number,
                     text=self.evidence(path, number),
                 )
-                continue
-            if (
-                header
-                and header_type.endswith("Job")
-                and "springId" in header
-                and stripped.startswith(";")
-            ):
-                cells = [c.strip() for c in stripped.split(";")]
-                index = header.index("springId")
-                if index < len(cells) and cells[index]:
-                    target, classification, reason = self.bean_target(cells[index])
-                    self.m.edge(
-                        source,
-                        target,
-                        "runs_bean",
-                        classification,
-                        cells[index],
-                        f"{header_type} springId; {reason}",
-                        path=path,
-                        line=number,
-                        text=self.evidence(path, number),
-                    )
 
     def annotations(self, path: str) -> None:
         if not _RESOURCE.search(self.texts[path]):
@@ -561,10 +543,111 @@ class _SapMapper:
                 self.inject(source, match.group(1), "annotation", path, number)
 
 
+_LINK_OUTSIDE = {
+    "event_name": ("java", "event class"),
+    "dto_class": ("java", "data or DTO class"),
+    "config_name": ("config", "configuration property (platform default or environment)"),
+}
+
+
+def _map_model(mapper: _SapMapper, model: sap_model.SapModel) -> None:
+    """Add the model's links to the graph; their facts become components when referenced."""
+    events: dict[str, list[str]] = {}
+    process_files: dict[str, str] = {}
+    config: dict[str, str] = {}
+    dto_classes: dict[str, set[str]] = {}
+    for fact in model.facts.values():
+        if fact.kind == "event":
+            events.setdefault(fact.key.rsplit(".", 1)[-1], []).append(fact.key)
+        elif fact.kind == "process":
+            process_files[posixpath.basename(fact.path)] = fact.key
+        elif fact.kind == "config_key":
+            config.setdefault(fact.key.split("@", 1)[0], fact.id)
+        elif fact.kind == "dto_property":
+            owner = fact.key.rsplit(".", 1)[0]
+            dto_classes.setdefault(owner.rsplit(".", 1)[-1], set()).add(owner)
+
+    def component(kind: str, key: str) -> str | None:
+        fact = model.facts.get(f"{kind}:{key}")
+        if fact is None:
+            return None
+        return mapper.m.component(kind, key, path=fact.path, line=fact.line, label=key)
+
+    def resolve(ref: tuple[str, str], path: str) -> tuple[str, str, str]:
+        kind, key = ref
+        if kind == "bean":
+            return mapper.bean_target(key)
+        if kind == "type":
+            return mapper.type_target(key)
+        if kind == "java":
+            if key in mapper.types:
+                return mapper.types[key], "resolved", "class in this upload"
+            return mapper.m.file(path), "resolved", "the file that holds this class"
+        node: str | None = None
+        reason = f"{sap_model.KIND_LABELS.get(kind, kind)} in this upload"
+        if kind == "event_name":
+            found = events.get(key, [])
+            node = component("event", found[0]) if len(found) == 1 else None
+            reason = "event class in this upload"
+        elif kind == "dto_class":
+            owners = sorted(dto_classes.get(key, set()))
+            if len(owners) == 1:
+                node = mapper.m.component("dto", owners[0], label=key, owner=owners[0])
+            reason = "data or DTO bean definition in this upload"
+        elif kind == "config_name":
+            if key in config:
+                fact = model.facts[config[key]]
+                node = mapper.m.component(
+                    "config_key", key, path=fact.path, line=fact.line, label=key
+                )
+            reason = "property defined in this upload"
+        elif kind == "process_file":
+            name = process_files.get(key)
+            node = component("process", name) if name else None
+            reason = "process definition in this upload"
+        else:
+            node = component(kind, key)
+        if node is not None:
+            return node, "resolved", reason
+        ecosystem, what = _LINK_OUTSIDE.get(kind, (f"sap-{kind}", kind.replace("_", " ")))
+        return (
+            mapper.m.external(ecosystem, key, f"{key} ({what})"),
+            "declared",
+            f"{what} {key} is {_OUTSIDE}",
+        )
+
+    for link in model.links:
+        source, _, _ = resolve(link.source, link.path)
+        target, classification, reason = resolve(link.target, link.path)
+        # Configuration lines carry values: they are never copied into evidence.
+        text = None if link.path.endswith(".properties") else mapper.evidence(link.path, link.line)
+        mapper.m.edge(
+            source,
+            target,
+            link.relation,
+            classification,
+            link.target[1],
+            reason,
+            path=link.path,
+            line=link.line,
+            text=text,
+        )
+
+
 def map_upload(data: GraphData, texts: dict[str, str], extensions: Extensions) -> PackReport:
     version = detect_version(texts)
     mapper = _SapMapper(data, texts, extensions)
     mapper.run()
+    model = sap_model.build_model(texts)
+    _map_model(mapper, model)
+    data.diagnostics["sap_model"] = model.to_json()
+    mapper.notes.extend(model.notes)
+    if model.truncated:
+        mapper.notes.append(
+            f"The SAP model stopped at {sap_model.MAX_FACTS} artefacts; later ones are not "
+            "compared."
+        )
+
     counts = mapper.m.relations
     spring_files = sum(1 for p in texts if p.endswith(".xml") and "spring" in basename(p))
     item_files = sum(1 for p in texts if basename(p).endswith("-items.xml"))
@@ -614,12 +697,7 @@ def map_upload(data: GraphData, texts: dict[str, str], extensions: Extensions) -
             CapabilityState.PARTIAL,
             "linked through bean references and injection annotations; no call graph",
         ),
-        Capability(
-            "processes",
-            "Business processes, integrations and CMS",
-            CapabilityState.UNAVAILABLE,
-            "process definitions and integration objects are not mapped in this version",
-        ),
+        *_model_capabilities(model),
         Capability(
             "build_validation",
             "Build and runtime validation",
@@ -655,3 +733,82 @@ def map_upload(data: GraphData, texts: dict[str, str], extensions: Extensions) -
         rules=list(RULES),
         notes=notes,
     )
+
+
+def _model_capabilities(model: sap_model.SapModel) -> list[Capability]:
+    """Coverage of the SAP model (P13 S2): what was found, or "none found in this upload"."""
+    rows = [
+        (
+            "processes",
+            "Business processes",
+            ("process",),
+            "process definitions: steps, action beans and transitions; process starts from "
+            "Spring properties and createProcess/startProcess calls with a literal name",
+            CapabilityState.AVAILABLE,
+        ),
+        (
+            "jobs",
+            "Jobs and schedules",
+            ("job", "cron_job", "trigger"),
+            "ImpEx ServicelayerJob, cron jobs and triggers; schedules set at runtime are not seen",
+            CapabilityState.AVAILABLE,
+        ),
+        (
+            "integrations",
+            "Integrations",
+            ("integration_object", "outbound_channel"),
+            "ImpEx integration objects, items, attributes, outbound channels and sync streams; "
+            "destination URLs and credentials are not read",
+            CapabilityState.AVAILABLE,
+        ),
+        (
+            "apis",
+            "OCC and storefront endpoints",
+            ("occ_endpoint", "web_endpoint", "dto_property"),
+            "request mappings with literal paths, handler classes, returned WsDTO/Data types and "
+            "*-beans.xml fields; paths built from constants stay unresolved",
+            CapabilityState.PARTIAL,
+        ),
+        (
+            "events",
+            "Events and listeners",
+            ("event", "listener"),
+            "event classes, AbstractEventListener subclasses and publishEvent(new …) calls",
+            CapabilityState.AVAILABLE,
+        ),
+        (
+            "search",
+            "Solr search",
+            ("solr_indexed_type", "solr_property"),
+            "ImpEx indexed types and properties with their value-provider beans",
+            CapabilityState.AVAILABLE,
+        ),
+        (
+            "configuration",
+            "Configuration properties",
+            ("config_key",),
+            "keys of project.properties and config/*.properties, never their values; reads "
+            "through ConfigurationService, Config and @Value with literal keys",
+            CapabilityState.AVAILABLE,
+        ),
+    ]
+    capabilities = []
+    for identifier, label, kinds, detail, state in rows:
+        present = sum(model.count(kind) for kind in kinds) > 0
+        capabilities.append(
+            Capability(
+                identifier,
+                label,
+                state if present else CapabilityState.UNAVAILABLE,
+                detail if present else f"none found in this upload ({detail})",
+            )
+        )
+    capabilities.append(
+        Capability(
+            "cms_storefront",
+            "CMS, promotions and composable storefront",
+            CapabilityState.UNAVAILABLE,
+            "not mapped yet (planned in P13 S2b)",
+        )
+    )
+    return capabilities

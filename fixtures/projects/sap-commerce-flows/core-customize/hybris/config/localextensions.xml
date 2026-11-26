@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hybrisconfig xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <extensions>
+    <extension name="commerceservices"/>
+    <extension name="outboundsync"/>
+    <extension name="shopcore"/>
+    <extension name="shopocc"/>
+  </extensions>
+</hybrisconfig>

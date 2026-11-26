@@ -1,0 +1,31 @@
+# Synthetic ImpEx for tests (P13 S2): parsed as data, never executed.
+INSERT_UPDATE ServicelayerJob;code[unique=true];springId
+;erpOrderResendJob;erpOrderResendJob
+
+INSERT_UPDATE CronJob;code[unique=true];job(code);sessionLanguage(isocode)
+;erpOrderResendCronJob;erpOrderResendJob;en
+
+INSERT_UPDATE Trigger;cronjob(code)[unique=true];cronExpression
+;erpOrderResendCronJob;0 0/15 * * * ?
+
+INSERT_UPDATE IntegrationObject;code[unique=true]
+;ShopErpOrder
+
+INSERT_UPDATE IntegrationObjectItem;integrationObject(code)[unique=true];code[unique=true];type(code);root[default=false]
+;ShopErpOrder;Order;Order;true
+
+INSERT_UPDATE IntegrationObjectItemAttribute;integrationObjectItem(integrationObject(code),code)[unique=true];attributeName[unique=true];attributeDescriptor(enclosingType(code),qualifier)
+;ShopErpOrder:Order;code;Order:code
+;ShopErpOrder:Order;erpOrderId;Order:erpOrderId
+
+INSERT_UPDATE OutboundChannelConfiguration;code[unique=true];integrationObject(code);destination(id)
+;erpOrderChannel;ShopErpOrder;erpDestination
+
+INSERT_UPDATE OutboundSyncStreamConfiguration;streamId[unique=true];outboundChannelConfiguration(code);itemTypeForStream(code)
+;erpOrderStream;erpOrderChannel;Order
+
+INSERT_UPDATE SolrIndexedType;identifier[unique=true];type(code)
+;shopProductType;Product
+
+INSERT_UPDATE SolrIndexedProperty;solrIndexedType(identifier)[unique=true];name[unique=true];type(code);fieldValueProvider
+;shopProductType;loyaltyPoints;int;loyaltyPointsValueProvider

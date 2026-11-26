@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+
+  <alias name="defaultShopCheckoutService" alias="checkoutService"/>
+  <bean id="defaultShopCheckoutService" class="com.shop.core.checkout.DefaultShopCheckoutService">
+    <property name="fulfilmentProcessDefinitionName" value="order-process"/>
+  </bean>
+
+  <bean id="orderProcessDefinitionResource"
+        class="de.hybris.platform.processengine.definition.ProcessDefinitionResource">
+    <property name="resource" value="classpath:/shopcore/processes/order-process.xml"/>
+  </bean>
+
+  <bean id="checkFraudAction" class="com.shop.core.actions.CheckFraudAction" parent="abstractAction"/>
+  <bean id="sendOrderToErpAction" class="com.shop.core.actions.SendOrderToErpAction" parent="abstractAction"/>
+
+  <bean id="orderPlacedEventListener" class="com.shop.core.event.OrderPlacedEventListener"
+        parent="abstractEventListener"/>
+
+  <bean id="loyaltyPointsValueProvider" class="com.shop.core.search.LoyaltyPointsValueProvider"/>
+  <bean id="erpOrderResendJob" class="com.shop.core.actions.ErpOrderResendJob" parent="abstractJobPerformable"/>
+</beans>
