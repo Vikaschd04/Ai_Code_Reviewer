@@ -1,6 +1,6 @@
 # SAP Commerce pull request review connector (P13) — analysis, architecture and roadmap
 
-Status: **proposed** for review by the owner and the team; nothing here is implemented yet. Date:
+Status: **accepted** by the owner on 26 November 2026 (decisions in §8); S0 started. Date:
 26 November 2026. Owner request (26 November 2026):
 
 > "Upgrade this application for a business requirement, where a project built on SAP Hybris … make
@@ -454,27 +454,18 @@ labelled PR set and reported with their sample size:
 | Noise kills adoption | Noise budget, severity thresholds, dedupe with Copilot, resolved threads when fixed, measured in S8 |
 | Licensing | No SAP SDK redistribution; every new engine or library licence checked before adoption (ENGINE_ADOPTION.md) |
 
-## 8. Decisions needed from the owner before S1
+## 8. Owner decisions (answered 26 November 2026)
 
-1. **Pilot.** The SAP Commerce repository and team to pilot with, and permission to use its merged
-   PRs, incidents and stories for the evaluation set.
-2. **Platforms.**
-   - Azure DevOps Services, Server, or both.
-   - GitHub too in the first release?
-3. **Tracker.** Azure Boards, Jira, or both. Do the stories carry acceptance criteria in a field
-   or in the description?
-4. **AI.**
-   - Which model or models for the pilot (Claude recommended for review quality).
-   - Is sending code excerpts to that provider allowed for the pilot project?
-5. **Gate.**
-   - Should refactorX's status be **required** (blocking merge) from the start, or optional for
-     the pilot?
-6. **Copilot.**
-   - Does the pilot organisation have Copilot licences, and is Copilot code review on?
-   - Who may approve the instruction-file PR?
-7. **Hosting.** The SaaS service, or deployment inside the customer's network (required for
-   Azure DevOps Server).
-8. **SAP expertise.** Who reviews the risk weights and the SAP standards catalog?
+| # | Decision | Answer | How it is applied |
+|---|---|---|---|
+| 1 | Pilot repository and permission to use its PRs, incidents and stories | Provided later | S0's evaluation set and every live check wait for it; S1–S3 are built and tested with fakes and synthetic SAP fixtures meanwhile ([P13 evaluation protocol](validation/P13_EVALUATION_PROTOCOL.md)) |
+| 2 | Platforms in the first release | Azure DevOps Services **and** Server, and GitHub | One provider interface; Services via Microsoft Entra service principal, Server via PAT inside the customer's network; GitHub App as today (ADR 0028) |
+| 3 | Trackers | Azure Boards **and** Jira | Both in S4; acceptance criteria are read from the Azure Boards field when present and from the story description otherwise (Jira has no standard field); where the pilot writes them is confirmed with the pilot data |
+| 4 | AI model and permission | Claude; code excerpts may be sent for the pilot project | The pilot project's AI switch and its own Claude key (ADR 0026); deterministic sections work without AI |
+| 5 | Merge gate during the pilot | **Report only** | refactorX posts an optional status and comments; it never blocks a merge in the pilot (the branch policy stays optional); the conclusion shows what would have failed |
+| 6 | Copilot | GitHub Copilot licences available | S6 builds the MCP server and the instruction files for the pilot organisation |
+| 7 | Hosting | Both: refactorX's service and deployment inside the customer's network | SaaS for GitHub and Azure DevOps Services; in-network deployment for Azure DevOps Server (S7) |
+| 8 | SAP expert | Agreed | Reviews the risk weights (S3) and the SAP standards catalog (S5) before they are called validated |
 
 ## 9. Sources
 

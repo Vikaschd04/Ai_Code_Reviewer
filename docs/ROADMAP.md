@@ -73,7 +73,7 @@ Every owner requirement, the phase that delivers it, and how it is verified. "Se
 | **10 (next phase focus)** | **P10 Architecture intelligence** | Architecture model, metrics, intended-architecture rules, smell, performance and scalability catalogs, Git-history hotspots, runtime import, recommendations, grounded AI architect | P02, P04, P06; P03 for AI | IN_PROGRESS (slices 1–3: metrics, cycles, Structure health; architecture rules with breaches as issues; structural smells) |
 | **11 (next phase)** | **P12 NFR assessment** | NFR checkpoints by area with evidence, issues and resolution help (steps, fix workspace, configuration recipes, handled elsewhere), configuration/infrastructure/code evidence, gaps as issues, grounded AI plan | IN_PROGRESS (slices 1–2; the questionnaire was replaced by NFR checkpoints, ADR 0024; advisor live quality needs the owner's key) |
 | 12 | P11 Architecture remediation | Deterministic refactorings, what-if simulation, AI multi-file plans, verified migrations | P08, P09, P10 | NOT_STARTED |
-| 12a | P13 SAP Commerce PR review connector | Azure DevOps connector, SAP Commerce model v2, business-flow catalog and impact engine, requirements and acceptance criteria, review agents and gate, Copilot integration, pilot (PR_REVIEW_CONNECTOR.md) | P04, P06, P10; P03 for AI; P07 items for enterprise; P09 for builds | NOT_STARTED (proposed; owner decisions in PR_REVIEW_CONNECTOR.md §8) |
+| 12a | P13 SAP Commerce PR review connector | Azure DevOps connector, SAP Commerce model v2, business-flow catalog and impact engine, requirements and acceptance criteria, review agents and gate, Copilot integration, pilot (PR_REVIEW_CONNECTOR.md) | P04, P06, P10; P03 for AI; P07 items for enterprise; P09 for builds | IN_PROGRESS (S0 from 26 November 2026; owner decisions in PR_REVIEW_CONNECTOR.md §8; ADR 0028) |
 | 13 | P07 Production hardening | SSO/tenancy, isolation qualification, retention, scale, release (readiness track B) | Applicable earlier gates; owner decisions | NOT_STARTED |
 
 Phase ids are stable identifiers; the order column is the plan. P07 tasks needed for paying
@@ -160,7 +160,7 @@ protection for the first time.
 | P09 Tier 1–2 | Paid isolated compute: managed microVM sandboxes or a self-hosted node; package proxy |
 | P04 and P10 claims | Domain expert review (SAP Commerce, Salesforce); permission to use real or open-source repositories for the labelled architecture evaluation |
 | P07 | Identity provider, hosting tier, data-retention policy, operators, penetration-test vendor |
-| P13 | Pilot SAP Commerce repository and its PR/story history; Azure DevOps Services or Server; tracker (Azure Boards, Jira); AI model and data permission; gate required or optional; Copilot licences; hosting (SaaS or in-network); SAP expert for risk weights and standards (PR_REVIEW_CONNECTOR.md §8) |
+| P13 | Answered 26 November 2026 (PR_REVIEW_CONNECTOR.md §8): Azure DevOps Services and Server plus GitHub; Azure Boards and Jira; Claude with code excerpts for the pilot project; report-only status; Copilot licences; SaaS and in-network hosting; SAP expert agreed. **Still needed:** the pilot repository and its PR, incident and story history (validation/P13_EVALUATION_PROTOCOL.md) |
 | P12 measured answers | Customer load-test, trace, accessibility or DAST reports; permission to use real systems for the labelled NFR evaluation |
 
 ## Rules that keep applying
