@@ -13,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from crp_analysis.frameworks.sap_model import SapModel
+from crp_analysis.impact.sap_impact import Edge as ImpactEdge
+from crp_analysis.impact.sap_impact import ImpactGraph
+from crp_analysis.impact.sap_impact import Node as ImpactNode
 from crp_analysis.lifecycle import (
     Prior,
     RunView,
@@ -280,3 +283,68 @@ async def sap_model(
         if isinstance(data, dict):
             return SapModel.from_json(data)
     return None
+
+
+async def impact_graph(
+    session: AsyncSession, scan_id: UUID | None, snapshot_id: UUID | None
+) -> ImpactGraph | None:
+    """The dependency graph of a review's head for the impact engine (P13 S3a): the scan's own
+    graph build, else the snapshot's current one; None without a finished build."""
+    if snapshot_id is None:
+        return None
+    builds = (
+        await session.execute(
+            select(GraphBuild.id, GraphBuild.scan_id)
+            .where(GraphBuild.snapshot_id == snapshot_id, GraphBuild.node_count > 0)
+            .where(
+                (GraphBuild.scan_id == scan_id) | GraphBuild.is_current.is_(True)
+                if scan_id is not None
+                else GraphBuild.is_current.is_(True)
+            )
+        )
+    ).all()
+    if not builds:
+        return None
+    build_id = sorted(builds, key=lambda row: row[1] != scan_id)[0][0]
+    graph = ImpactGraph()
+    keys: dict[int, str] = {}
+    node_file = aliased(FileEntry)
+    for node_id, key, kind, label, line, attributes, path in (
+        await session.execute(
+            select(
+                GraphNode.id,
+                GraphNode.key,
+                GraphNode.kind,
+                GraphNode.label,
+                GraphNode.start_line,
+                GraphNode.attributes,
+                node_file.path,
+            )
+            .outerjoin(node_file, node_file.id == GraphNode.file_entry_id)
+            .where(GraphNode.build_id == build_id)
+        )
+    ).all():
+        keys[node_id] = key
+        component = (
+            (attributes or {}).get("component_type") if isinstance(attributes, dict) else None
+        )
+        graph.add_node(
+            ImpactNode(key, kind, str(component) if component else None, label, path, line)
+        )
+    edge_file = aliased(FileEntry)
+    for source, target, relation, path, line in (
+        await session.execute(
+            select(
+                GraphEdge.source_node_id,
+                GraphEdge.target_node_id,
+                GraphEdge.relation,
+                edge_file.path,
+                GraphEdge.evidence_start_line,
+            )
+            .outerjoin(edge_file, edge_file.id == GraphEdge.evidence_file_entry_id)
+            .where(GraphEdge.build_id == build_id, GraphEdge.target_node_id.is_not(None))
+        )
+    ).all():
+        if source in keys and target in keys:
+            graph.add_edge(ImpactEdge(keys[source], keys[target], relation, path, line))
+    return graph

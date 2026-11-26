@@ -159,6 +159,12 @@ test("Azure DevOps: connect with a token, review a pull request, report on it", 
     /Removed\s*Item attribute Order\.deliveryInstructions removed/,
   ]);
   await expect(sap).toContainText("shopcore-items.xml:18");
+  const impact = page.getByTestId("review-impact"); // P13 S3a
+  await expect(impact.getByTestId("impact-flow")).toHaveCount(1);
+  await expect(impact.getByTestId("impact-flow")).toContainText("High risk");
+  await expect(impact.getByTestId("impact-flow")).toContainText("ShopErpOrder");
+  await impact.getByText("How it is connected").click();
+  await expect(impact).toContainText("Outbound sync stream erpOrderStream streams it");
   await page.screenshot({ path: "test-results/screens/p13-review.png", fullPage: true });
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await page.screenshot({ path: "test-results/screens/p13-review-dark.png", fullPage: true });

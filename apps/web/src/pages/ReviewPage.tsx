@@ -153,6 +153,169 @@ function SapChanges({ sap }: { sap: SapSummary }) {
   );
 }
 
+interface ImpactStep {
+  label: string;
+  relation: string;
+  path: string | null;
+  line: number | null;
+}
+
+interface ImpactFlow {
+  key: string;
+  kind: string;
+  name: string;
+  risk: "high" | "medium" | "low";
+  confidence: "direct" | "inferred";
+  anchors: ImpactStep[];
+  causes: string[];
+  chain: ImpactStep[];
+  new_problems_on_path: number;
+}
+
+interface Impact {
+  counts: Record<string, number>;
+  flows: ImpactFlow[];
+  unreached: string[];
+  not_visible: string[];
+}
+
+const RISK_BADGE: Record<ImpactFlow["risk"], { tone: string; text: string }> = {
+  high: { tone: "badge-bad", text: "High risk" },
+  medium: { tone: "badge-warn", text: "Medium risk" },
+  low: { tone: "badge-neutral", text: "Low risk" },
+};
+const CONFIDENCE: Record<ImpactFlow["confidence"], string> = {
+  direct: "Found through SAP configuration (process, Spring, ImpEx, items and beans files).",
+  inferred: "Found through code references, which can over-reach: check the chain.",
+};
+/** How a step depends on the one before it, read from the step. */
+const HOW: Record<string, string> = {
+  "part of": "contains the change",
+  "same file": "is in the same file",
+  streams_type: "streams it",
+  streams_through: "sends through it",
+  returns: "returns it",
+  has_step: "has it as a step",
+  transition: "leads to it",
+  runs_bean: "runs it",
+  runs_job: "runs it",
+  schedules: "schedules it",
+  implemented_by: "is implemented by it",
+  handled_by: "is handled by it",
+  exposes_type: "exposes it",
+  exposes_attribute: "exposes it",
+  has_item: "contains it",
+  has_attribute: "contains it",
+  has_property: "contains it",
+  sends: "sends it",
+  indexes_type: "indexes it",
+  value_provider: "takes values from it",
+  listens_to: "listens to it",
+  publishes: "publishes it",
+  reads_property: "reads it",
+  starts_process: "starts it",
+  injects: "uses it",
+  alias_of: "is an alias of it",
+  extends_bean: "inherits it",
+  extends_type: "extends it",
+  intercepts: "intercepts it",
+  imports: "imports it",
+  references: "references it",
+  extends: "extends it",
+  implements: "implements it",
+};
+
+function ImpactChain({ chain }: { chain: ImpactStep[] }) {
+  return (
+    <ol className="plain-list stack stack-sm">
+      {chain.map((step, index) => (
+        <li key={`${step.label}-${String(index)}`} className="stack stack-xs">
+          <span className="small wrap-anywhere">
+            {index === 0 ? step.label : `${step.label} ${HOW[step.relation] ?? step.relation}`}
+          </span>
+          {step.path ? <FileLocation path={step.path} line={step.line} /> : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Business flows a change can affect (P13 S3a): risk, how it was found and the evidence chain;
+ * never "safe". */
+function BusinessImpact({ impact }: { impact: Impact }) {
+  return (
+    <section className="card stack" aria-labelledby="impact-title" data-testid="review-impact">
+      <h2 id="impact-title" className="card-title">
+        <Icon name="graph" size={16} />{" "}
+        {impact.flows.length === 0
+          ? "No business flow reached"
+          : plural(impact.flows.length, "business flow") + " can be affected"}
+      </h2>
+      {impact.flows.length === 0 ? (
+        <p className="small secondary">
+          None of the changes reached a business process, API, integration, scheduled job or search
+          in the model. That is not proof that nothing breaks; see what the model cannot see below.
+        </p>
+      ) : (
+        <ul className="plain-list stack">
+          {impact.flows.map((flow) => (
+            <li key={flow.key} className="stack stack-xs" data-testid="impact-flow">
+              <span className="row">
+                <span className={`badge ${RISK_BADGE[flow.risk].tone}`}>
+                  {RISK_BADGE[flow.risk].text}
+                </span>
+                <span className="small muted">{flow.kind}</span>
+                <strong className="small wrap-anywhere">{flow.name}</strong>
+              </span>
+              <span className="small secondary wrap-anywhere">
+                Because: {flow.causes.slice(0, 2).join("; ")}
+                {flow.causes.length > 2 ? ` and ${String(flow.causes.length - 2)} more` : ""}
+              </span>
+              <span className="small muted">
+                {CONFIDENCE[flow.confidence]}
+                {flow.new_problems_on_path > 0
+                  ? ` ${plural(flow.new_problems_on_path, "new serious problem")} on the way.`
+                  : ""}
+              </span>
+              <Disclosure summary="How it is connected">
+                <ImpactChain chain={flow.chain} />
+              </Disclosure>
+            </li>
+          ))}
+        </ul>
+      )}
+      {impact.unreached.length > 0 ? (
+        <Disclosure
+          summary={`${plural(impact.unreached.length, "change")} reached no business flow`}
+        >
+          <ul className="plain-list small stack stack-xs wrap-anywhere">
+            {impact.unreached.map((label) => (
+              <li key={label}>{label}</li>
+            ))}
+          </ul>
+        </Disclosure>
+      ) : null}
+      {impact.not_visible.length > 0 ? (
+        <Disclosure summary="What the source model cannot see">
+          <ul className="plain-list small secondary stack stack-xs">
+            {impact.not_visible.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </Disclosure>
+      ) : null}
+      <p className="small muted">
+        Risk weights are provisional until an SAP Commerce expert reviews them.
+      </p>
+    </section>
+  );
+}
+
+function impactOf(review: CodeReview): Impact | null {
+  const impact = review.changes?.impact;
+  return impact && typeof impact === "object" ? (impact as Impact) : null;
+}
+
 function sapOf(review: CodeReview): SapSummary | null {
   const sap = review.changes?.sap;
   return sap && typeof sap === "object" ? (sap as SapSummary) : null;
@@ -386,6 +549,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
                   </p>
                 ) : null}
               </section>
+              {impactOf(review) ? <BusinessImpact impact={impactOf(review) as Impact} /> : null}
               {sapOf(review) ? <SapChanges sap={sapOf(review) as SapSummary} /> : null}
               {fixed.length > 0 ? (
                 <section className="card stack" aria-labelledby="fixed-title">

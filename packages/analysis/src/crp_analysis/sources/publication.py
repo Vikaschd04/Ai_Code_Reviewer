@@ -105,6 +105,7 @@ def summary_markdown(info: dict[str, Any], result: dict[str, Any], link: str | N
             + "; ".join(f"{md(title)} ({count})" for title, count in affected)
             + ".",
         ]
+    lines += _impact_lines(result.get("impact"))
     lines += _sap_lines(result.get("sap_changes"))
     incomplete = result.get("incomplete") or []
     if incomplete:
@@ -113,6 +114,38 @@ def summary_markdown(info: dict[str, Any], result: dict[str, Any], link: str | N
         lines += ["", f"[Open the review in refactorX]({link})"]
     lines += ["", "_Source-level review: nothing was built, run or deployed._"]
     return "\n".join(lines)
+
+
+_CONFIDENCE = {"direct": "through SAP configuration", "inferred": "through code references"}
+
+
+def _impact_lines(impact: object) -> list[str]:
+    """Business flows the change can affect (P13 S3a), strongest first; never "safe"."""
+    if not isinstance(impact, dict):
+        return []
+    counts = impact.get("counts") or {}
+    top = [t for t in impact.get("top") or [] if isinstance(t, dict)]
+    unreached = int(impact.get("unreached") or 0)
+    if not top:
+        if not unreached:
+            return []
+        return [
+            "",
+            f"Business impact: none of the {unreached} SAP Commerce or code changes reached a "
+            "business process, API, integration, job or search in the model. That is not proof "
+            "that nothing breaks.",
+        ]
+    parts = [f"{counts.get(r, 0)} {r}" for r in ("high", "medium", "low") if counts.get(r)]
+    lines = ["", "Business impact (provisional weights): " + ", ".join(parts) + "."]
+    for flow in top:
+        how = _CONFIDENCE.get(str(flow.get("confidence")), str(flow.get("confidence")))
+        lines.append(
+            f"- {str(flow.get('risk', '')).capitalize()}: {md(flow.get('kind'))} "
+            f"{md(flow.get('name'))} ({how})"
+        )
+    if unreached:
+        lines.append(f"- {unreached} change(s) reached no business flow in the model")
+    return lines
 
 
 def _sap_lines(sap: object) -> list[str]:

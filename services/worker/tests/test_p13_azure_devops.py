@@ -287,6 +287,12 @@ async def test_a_pull_request_reports_its_sap_commerce_changes(
         ]
         assert sap["items"][0]["path"] == SAP_ITEMS and sap["items"][0]["line"] == 18
         assert review["result"]["sap_changes"]["count"] == 2
+        impact = review["changes"]["impact"]  # P13 S3a
+        assert {(f["kind"], f["name"], f["risk"], f["confidence"]) for f in impact["flows"]} == {
+            ("Business process", "order-process", "high", "direct"),
+            ("Integration", "ShopErpOrder", "high", "direct"),
+        }
+        assert review["result"]["impact"]["counts"] == {"high": 2, "medium": 0, "low": 0}
         assert review["publish_state"] == "published"
         summary = next(iter(world.repo.threads.values()))["comments"][0]["content"]
         assert (
@@ -294,3 +300,5 @@ async def test_a_pull_request_reports_its_sap_commerce_changes(
             in summary
         )
         assert "- Item attribute Order.deliveryInstructions removed" in summary
+        assert "Business impact (provisional weights): 2 high." in summary
+        assert "- High: Integration ShopErpOrder (through SAP configuration)" in summary

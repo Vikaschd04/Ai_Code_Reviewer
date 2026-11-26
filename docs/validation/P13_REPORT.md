@@ -124,3 +124,43 @@ Remaining for S2 (S2b):
 
 The SAP expert's review of mappings and change weights is still open (owner decision 8). No
 accuracy is claimed until the pilot's labelled set exists.
+
+## S3a — business impact engine (26 November 2026)
+
+What was built ([ADR 0030](../adr/0030_SAP_BUSINESS_IMPACT_ENGINE.md)):
+
+- `crp_analysis/impact/sap_impact.py`, deterministic, no AI.
+  - **Starts from:** the change model and changed Java classes.
+  - **Walks:** the head's graph backwards (who depends on this), bounded.
+  - **Stops at:** business processes, OCC and storefront endpoints, integrations, scheduled jobs
+    and Solr indexed types, grouped into suggested flows.
+  - **Per flow:** risk (provisional weights, distance, new serious problems on the path),
+    confidence (direct through SAP configuration, inferred through code references) and the
+    evidence chain with file:line per hop.
+  - Unreached changes and what the model cannot see are listed; it never says "safe".
+- **Reviews:** the impact is computed from the stored head graph (`comparison.impact_graph`) and
+  stored as `changes.impact` and `result.impact`.
+- **Where it shows:**
+  - the summary comment on GitHub and Azure DevOps ("Business impact (provisional weights): …");
+  - a review-page card with the chain.
+- **Trial kit:** `crp-dev trial-repo` and [SANDBOX_TRIAL.md](../SANDBOX_TRIAL.md), to try every
+  flow with the owner's own test Azure DevOps organisation and GitHub account before the pilot.
+  Service-hook test events are answered 200 "ignored".
+
+Evidence:
+
+| Check | Result |
+|---|---|
+| `packages/analysis/tests/test_sap_impact.py` | 6 passed. Item attribute removed → integration ShopErpOrder high, direct, chain attribute → item type Order → sync stream; transition → order-process high; DTO field → LoyaltyController endpoints high; schedule → job low; every hop cites a head line. Code change in a process action → order-process medium through implemented_by/runs_bean/has_step, with the new high finding on the path counted. A configuration change that reaches nothing is listed as unreached with a not-visible note. A removed endpoint is itself an impact. Code references give "inferred"; distance lowers the score; the depth limit stops the walk. Comment text never says safe |
+| `services/worker/tests/test_p13_azure_devops.py` (SAP test) | passed on the real stack: the Azure DevOps pull request reaches order-process and ShopErpOrder, both high and direct, from the stored graph; the summary thread says "Business impact (provisional weights): 2 high." |
+| `tools/devtools/tests/test_trial_repo.py` | passed: two branches; the pull request's SAP changes are exactly the three expected |
+| `apps/web/e2e/p13-azure-devops.spec.ts` | passed: the business impact card shows the flow, its risk and the chain; light, dark and 390 px |
+| `make check` | exit 0 |
+| `make test` | exit 0: 692 pytest passed (13 min) + 30 vitest |
+| `make test-e2e` | exit 0: 28/28 passed (5.8 min), Mac kept awake |
+
+Remaining:
+- S3b: the team's flow catalog (`.refactorx/flows.yml`; owners, criticality; suggested flows
+  confirmed by the team).
+- The SAP expert's review of the weights.
+- Impact recall and high-risk precision on the pilot's labelled set.

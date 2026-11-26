@@ -124,6 +124,27 @@ The sidebar no longer lists "Fix workbench" under *Coming soon*. Checked in ligh
 - Checked in light, dark and mobile by `apps/web/e2e/p13-azure-devops.spec.ts` (`p13-review*.png`).
   Its overflow check now names the elements that stick out.
 
+## Implemented in P13 S3a (business impact)
+
+- **Review page, SAP Commerce projects:** a card **N business flows can be affected** above the
+  SAP Commerce changes. One row per flow:
+  - a **High / Medium / Low risk** badge, the kind (Business process, Integration, API, Scheduled
+    job, Search) and the name;
+  - "Because: …" (the changes that reach it);
+  - how it was found: SAP configuration, or code references that can over-reach;
+  - new serious problems on the way;
+  - a collapsed **How it is connected**: each hop in plain words ("Outbound sync stream
+    erpOrderStream streams it") with its file location.
+
+  Below the rows:
+  - collapsed **N changes reached no business flow**;
+  - collapsed **What the source model cannot see**;
+  - the note "Risk weights are provisional until an SAP Commerce expert reviews them".
+- With no flow reached, the card says so and that this is not proof that nothing breaks. It
+  never says "safe".
+- Checked in light, dark and mobile by `apps/web/e2e/p13-azure-devops.spec.ts`
+  (`p13-review*.png`).
+
 ## Implemented in P08 (fix workspaces)
 
 - **Project → Fix workspaces tab:** what a workspace does in one sentence, **New workspace** (on the latest upload), and a list (title, "On shop.zip", files changed, last check, updated).
