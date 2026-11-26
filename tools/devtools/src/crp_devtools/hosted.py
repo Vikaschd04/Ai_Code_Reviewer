@@ -14,7 +14,11 @@ Required environment: ``CRP_ACCESS_TOKEN`` (>= 32 characters; the sign-in secret
 own https origin; add others if the UI is also hosted elsewhere), ``CRP_ALLOWED_WEB_ORIGIN_REGEX``,
 ``CRP_EXTRA_PUBLIC_HOSTS`` (custom domains), ``CRP_DATA_DIR`` (default ``/data``),
 ``CRP_TRIVY_DB_AUTO_REFRESH=0`` (keep the current DB), ``CRP_SECRETS_KEY`` (>= 32 characters;
-encrypts projects' own AI keys), ``CRP_AI_*`` and ``CRP_GITHUB_*``.
+encrypts projects' own AI keys and Azure DevOps sign-ins), ``CRP_AI_*``, ``CRP_GITHUB_*`` and
+``CRP_AZURE_DEVOPS_*``.
+
+If the database stays unreachable, start-up stops with a plain reason instead of a traceback. On
+Render free the usual cause is the free database's 30-day expiry (docs/DEPLOYMENT.md).
 """
 
 from __future__ import annotations
@@ -24,8 +28,14 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from sqlalchemy.exc import OperationalError
+
+from crp_core.config import Settings
+from crp_core.db.identity import LocalIdentity
 from crp_core.local_secrets import write_secret_file
 from crp_devtools import trivy_db
 from crp_devtools.dbtasks import migrate_and_provision, settings_from_env
@@ -49,7 +59,10 @@ _PASS_THROUGH_PREFIXES = (
     "CRP_DEMO_",
     "CRP_AI_",
     "CRP_GITHUB_",
+    "CRP_AZURE_DEVOPS_",
 )
+DB_ATTEMPTS = 4  # a database that is still starting gets about half a minute
+DB_RETRY_SECONDS = 10.0
 # Lite profile (free tiers: ~512 MB memory, no persistent disk; ADR 0010): one process, no
 # Temporal server, artifacts in PostgreSQL, one engine at a time with small heaps, and smaller
 # upload limits. Explicit CRP_* variables still override these (pass-through is applied later).
@@ -64,6 +77,52 @@ LITE_DEFAULTS = {
     "CRP_OPENGREP_JOBS": "1",
     "CRP_DATABASE_POOL_SIZE": "3",
 }
+
+
+def _first_line(exc: OperationalError) -> str:
+    cause = exc.orig if exc.orig is not None else exc
+    return (str(cause).strip().splitlines() or ["unknown error"])[0][:200]
+
+
+def migrate_database(
+    settings: Settings,
+    *,
+    attempts: int = DB_ATTEMPTS,
+    wait: float = DB_RETRY_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+    migrate: Callable[[Settings], tuple[str | None, LocalIdentity]] = migrate_and_provision,
+) -> str | None:
+    """Migrate and provision, retrying briefly while the database starts.
+
+    A database that stays unreachable stops start-up with a plain reason (host only, never the
+    password) instead of a traceback, so the platform log says what to fix.
+    """
+    host = urlsplit(settings.database_url.get_secret_value()).hostname or "the database host"
+    for attempt in range(1, attempts + 1):
+        try:
+            revision, _ = migrate(settings)
+        except OperationalError as exc:
+            reason = _first_line(exc)
+            if attempt < attempts:
+                print(
+                    f"crp-hosted: database {host} not reachable yet ({reason}); "
+                    f"retrying in {wait:.0f} s ({attempt}/{attempts})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                sleep(wait)
+                continue
+            raise InfraError(
+                f"cannot reach the database at {host} ({reason}). The service does not start "
+                "without its database. On Render free this usually means the free PostgreSQL "
+                "database expired: Render makes it inaccessible 30 days after creation and "
+                "deletes it after a 14-day grace period. Upgrade it, or create a new one "
+                "(Render > Blueprints > Manual sync); see docs/DEPLOYMENT.md, "
+                '"When the free database expires".'
+            ) from None
+        else:
+            return revision
+    raise AssertionError("unreachable")
 
 
 def lite_profile(environ: dict[str, str]) -> bool:
@@ -149,7 +208,7 @@ def run_hosted() -> int:
     if lite_profile(environ):
         # One process only: migrate, then replace this process with the lite server (which
         # also keeps the Trivy DB fresh), saving a supervisor process's memory.
-        revision, _ = migrate_and_provision(settings_from_env(env))
+        revision = migrate_database(settings_from_env(env))
         print(f"crp-hosted: lite profile; database migrated to {revision}", flush=True)
         os.execvpe(  # noqa: S606 - fixed interpreter and module, validated environment
             sys.executable,
@@ -166,7 +225,7 @@ def run_hosted() -> int:
     temporal.start(detach=False, timeout=120)
     print("crp-hosted: Temporal dev server ready (SQLite on the data disk)", flush=True)
     try:
-        revision, _ = migrate_and_provision(settings_from_env(env))
+        revision = migrate_database(settings_from_env(env))
         print(f"crp-hosted: database migrated to {revision}", flush=True)
         if _refresh_enabled(environ):
             # Scans run in the worker process, so replaced copies are deleted after a grace period.

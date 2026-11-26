@@ -47,6 +47,42 @@ Everything is defined in `render.yaml` and `Dockerfile`. The UI and the API shar
 - **Size:** uploads up to 25 MB (ZIP); files over 2 MB are listed in the snapshot as OVERSIZED and not analyzed.
 - **Storage:** the free database holds 1 GB, including uploaded snapshots and scan artifacts. Delete test projects you no longer need.
 - **30-day database:** Render deletes free databases 30 days after creation (with a 14-day grace period and email notices). Before that, download exports you want to keep. To continue afterwards, either upgrade the database to a paid plan (data kept) or delete it and let the Blueprint create a new empty one (**Blueprint → Manual sync**).
+
+### When the free database expires
+
+Render makes a free database inaccessible 30 days after creation. It deletes it, with its data,
+after a 14-day grace period
+([Render: Deploy for Free](https://render.com/docs/free),
+[changelog](https://render.com/changelog/free-postgresql-instances-now-expire-after-30-days-previously-90)).
+
+The service then cannot start. Its log ends with:
+- before deletion: a connection error;
+- after deletion: `failed to resolve host 'dpg-…-a'`, followed by
+  `crp-dev hosted: cannot reach the database at dpg-…`.
+
+The service restarts over and over until the database is back.
+
+1. In the Render dashboard open **ai-code-reviewer-db**:
+   - **Still listed, within the grace period:** either upgrade it to a paid plan (data kept, your
+     decision and cost), or delete it.
+   - **Already gone:** nothing to delete. A workspace can have only one free database, so delete
+     any other expired free database.
+2. **Blueprints →** this Blueprint **→ Manual sync.** Render creates a new free
+   **ai-code-reviewer-db** in the same region and links it to `CRP_DATABASE_URL`.
+3. If the service does not restart by itself, choose **Manual Deploy → Deploy latest commit**.
+   On start it migrates the empty database. The log shows `database migrated to 0017` or later.
+4. Sign in with the same `CRP_ACCESS_TOKEN` (it is an environment variable, not stored in the
+   database).
+
+Everything that lived in the old database is gone:
+- projects, uploads, reviews and fix workspaces;
+- projects' saved AI keys;
+- Azure DevOps and GitHub connections.
+
+Enter keys and connections again.
+
+The new free database expires 30 days later again. For a lasting deployment, upgrade the database,
+use the paid Blueprint (`deploy/render-standard.yaml`) or another host with a persistent database.
 - **Instance hours:** Render grants 750 free hours per workspace per month — enough for one service running all month.
 - **Builds:** each deploy builds the image; builds count toward the workspace's included build minutes (see Render's billing page).
 

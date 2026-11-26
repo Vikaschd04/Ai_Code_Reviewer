@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import stat
+import uuid
 from pathlib import Path
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
+from crp_core.config import Settings
+from crp_core.db.identity import LocalIdentity
 from crp_core.secret_box import secret_box
 from crp_devtools.dbtasks import settings_from_env
-from crp_devtools.hosted import hosted_env
+from crp_devtools.hosted import hosted_env, migrate_database
 from crp_devtools.infra import InfraError
 
 REPO = Path(__file__).resolve().parents[3]
@@ -110,3 +114,57 @@ def test_secrets_key_and_github_settings_reach_the_services(tmp_path: Path) -> N
     without, _ = hosted_env(_environ(tmp_path / "other"), REPO)
     assert "CRP_SECRETS_KEY_FILE" not in without
     assert secret_box(settings_from_env(without)) is None  # Settings explains what to set
+
+
+def _unreachable() -> OperationalError:
+    cause = RuntimeError(
+        "failed to resolve host 'dpg-gone-a': [Errno -2] Name or service not known\nmore"
+    )
+    return OperationalError("SELECT 1", {}, cause)
+
+
+def test_an_unreachable_database_is_retried_then_explained(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env, _ = hosted_env(_environ(tmp_path), REPO)
+    settings = settings_from_env(env)
+    calls: list[int] = []
+    waits: list[float] = []
+
+    def failing(_: Settings) -> tuple[str | None, LocalIdentity]:
+        calls.append(1)
+        raise _unreachable()
+
+    with pytest.raises(InfraError) as info:
+        migrate_database(settings, attempts=3, wait=7, sleep=waits.append, migrate=failing)
+    message = str(info.value)
+    assert len(calls) == 3 and waits == [7, 7]
+    assert "dpg-internal" in message and "Name or service not known" in message
+    assert "30 days" in message and "Manual sync" in message
+    assert "user:pw" not in message and ":pw@" not in message  # never the password
+    assert info.value.__cause__ is None  # no traceback chain in the platform log
+    assert "retrying in 7 s (1/3)" in capsys.readouterr().err
+
+
+def test_a_database_that_comes_up_during_the_retries_is_used(tmp_path: Path) -> None:
+    env, _ = hosted_env(_environ(tmp_path), REPO)
+    settings = settings_from_env(env)
+    outcomes: list[Exception | None] = [_unreachable(), None]
+
+    def flaky(_: Settings) -> tuple[str | None, LocalIdentity]:
+        outcome = outcomes.pop(0)
+        if outcome is not None:
+            raise outcome
+        return "0017", LocalIdentity(uuid.uuid4(), uuid.uuid4())
+
+    assert (
+        migrate_database(settings, attempts=3, wait=0, sleep=lambda _: None, migrate=flaky)
+        == "0017"
+    )
+
+
+def test_azure_devops_settings_reach_the_hosted_service(tmp_path: Path) -> None:
+    env, _ = hosted_env(
+        _environ(tmp_path, CRP_AZURE_DEVOPS_SERVER_HOSTS="devops.example.com"), REPO
+    )
+    assert settings_from_env(env).azure_devops_server_hosts == ("devops.example.com",)
