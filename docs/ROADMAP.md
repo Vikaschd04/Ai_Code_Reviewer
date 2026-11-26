@@ -13,6 +13,13 @@ readiness and experience uplifts: new phase P12 (NFR assessment,
 [NFR_ASSESSMENT.md](NFR_ASSESSMENT.md)) and the readiness plan
 [INDUSTRY_READINESS.md](INDUSTRY_READINESS.md).
 
+Updated 26 November 2026 with the owner's business requirement for SAP Commerce (Hybris)
+projects: a connector to GitHub and Azure DevOps whose agents review pull requests, assess the
+impact on business processes, integrations and user flows, summarise the change and its
+coding-standard improvements, validate it against user stories and acceptance criteria, and work
+with GitHub Copilot. New phase P13; analysis, architecture and roadmap in
+[PR_REVIEW_CONNECTOR.md](PR_REVIEW_CONNECTOR.md) (proposed, for review before implementation).
+
 The market study behind phases P08–P11 is
 [research/MARKET_ANALYSIS_2026.md](research/MARKET_ANALYSIS_2026.md); the architecture
 specification is [ARCHITECTURE_INTELLIGENCE.md](ARCHITECTURE_INTELLIGENCE.md).
@@ -43,6 +50,11 @@ Every owner requirement, the phase that delivers it, and how it is verified. "Se
 | R12 | **World-class quality, efficient results** | All phases | Measured accuracy and performance in every report; no unmeasured claims |
 | R13 | The portal gives **NFR insight for the uploaded project** (security, reliability and availability, performance and scalability, operations, architecture, experience) and **helps resolve the NFR checkpoints** (owner request of 10 October 2026; the questionnaire was dropped, ADR 0024) | P12 | Cited evidence or issues per checkpoint; honest statuses (not found, not checked, not applicable are never passed); steps, fix workspace, recipes, "handled elsewhere" |
 | R14 | **Industry ready** product | Readiness tracks A–B (INDUSTRY_READINESS.md), released through P07 | Real-code evaluation, live AI and sandbox gates, SSO, isolation, backups and restore tests, HA, observability, load tests with published capacity |
+| R16 | **Connect SAP Commerce projects through Git and Azure DevOps**; agents review every pull request (owner request of 26 November 2026) | P13 S1 (Azure DevOps), P06 (GitHub) | Review of the exact PR head; status and comments on the PR; least-privilege, revocable access |
+| R17 | **Impact on existing business processes, integrations and user flows** | P13 S2–S3 | Evidence chain per affected flow, risk and confidence, "not visible" stated; recall and precision on the labelled PR set |
+| R18 | **Summary of changes and coding-standard improvements** | P13 S5 | Summary by SAP artefact; findings and labelled suggestions with cited lines; noise budget |
+| R19 | **Validation against user stories and acceptance criteria** | P13 S4 | Verdict per criterion with evidence; scope drift; agreement with human reviewers measured |
+| R20 | **GitHub Copilot in the review process** | P13 S6 | MCP server and instruction files used by Copilot code review and agents; hand-off of fixes on GitHub |
 | R15 | **Experience uplifts** | Readiness track C, delivered with P12 and P07 | Project home, prioritised queue, stakeholder reports, integrations, accessibility checks (axe, keyboard) in every journey |
 
 ## Phases, status and order
@@ -61,6 +73,7 @@ Every owner requirement, the phase that delivers it, and how it is verified. "Se
 | **10 (next phase focus)** | **P10 Architecture intelligence** | Architecture model, metrics, intended-architecture rules, smell, performance and scalability catalogs, Git-history hotspots, runtime import, recommendations, grounded AI architect | P02, P04, P06; P03 for AI | IN_PROGRESS (slices 1–3: metrics, cycles, Structure health; architecture rules with breaches as issues; structural smells) |
 | **11 (next phase)** | **P12 NFR assessment** | NFR checkpoints by area with evidence, issues and resolution help (steps, fix workspace, configuration recipes, handled elsewhere), configuration/infrastructure/code evidence, gaps as issues, grounded AI plan | IN_PROGRESS (slices 1–2; the questionnaire was replaced by NFR checkpoints, ADR 0024; advisor live quality needs the owner's key) |
 | 12 | P11 Architecture remediation | Deterministic refactorings, what-if simulation, AI multi-file plans, verified migrations | P08, P09, P10 | NOT_STARTED |
+| 12a | P13 SAP Commerce PR review connector | Azure DevOps connector, SAP Commerce model v2, business-flow catalog and impact engine, requirements and acceptance criteria, review agents and gate, Copilot integration, pilot (PR_REVIEW_CONNECTOR.md) | P04, P06, P10; P03 for AI; P07 items for enterprise; P09 for builds | NOT_STARTED (proposed; owner decisions in PR_REVIEW_CONNECTOR.md §8) |
 | 13 | P07 Production hardening | SSO/tenancy, isolation qualification, retention, scale, release (readiness track B) | Applicable earlier gates; owner decisions | NOT_STARTED |
 
 Phase ids are stable identifiers; the order column is the plan. P07 tasks needed for paying
@@ -147,6 +160,7 @@ protection for the first time.
 | P09 Tier 1–2 | Paid isolated compute: managed microVM sandboxes or a self-hosted node; package proxy |
 | P04 and P10 claims | Domain expert review (SAP Commerce, Salesforce); permission to use real or open-source repositories for the labelled architecture evaluation |
 | P07 | Identity provider, hosting tier, data-retention policy, operators, penetration-test vendor |
+| P13 | Pilot SAP Commerce repository and its PR/story history; Azure DevOps Services or Server; tracker (Azure Boards, Jira); AI model and data permission; gate required or optional; Copilot licences; hosting (SaaS or in-network); SAP expert for risk weights and standards (PR_REVIEW_CONNECTOR.md §8) |
 | P12 measured answers | Customer load-test, trace, accessibility or DAST reports; permission to use real systems for the labelled NFR evaluation |
 
 ## Rules that keep applying
